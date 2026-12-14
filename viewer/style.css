@@ -74,8 +74,7 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 .k-actor .hd{justify-content:center}
 .kd{color:var(--k);font-weight:600;flex:none}
 .tech{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tw{margin-left:auto;flex:none;height:26px;min-width:26px;padding:0 8px;border:1px solid var(--line);background:var(--card);border-radius:6px;cursor:pointer;color:var(--ink);font-size:12px}
-.tw:hover{border-color:var(--ink)}
+.node>.head[role=button]:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
 .nm{font-weight:650;font-size:16px;line-height:1.25;margin:3px 0 2px}
 .group>.head>.nm{font-size:17px}
 .k-system.group>.head>.nm{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:500;font-size:24px}

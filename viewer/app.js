@@ -144,8 +144,7 @@
     function symbolCard(e, group) {
       const cs = visKids(e.id);
       const lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
-      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
-      if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
+      let h = `<div class="head"${headAttrs(e, cs, group)}><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
       h += `</div><div class="nm">${esc(e.name)}</div></div>`;
       if (!group) {
         const ft = [];
@@ -159,8 +158,7 @@
     function codeCard(e, group) {
       if (e.kind === 'symbol') return symbolCard(e, group);
       const cs = visKids(e.id);
-      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}${e.test ? '<span class="tech">test</span>' : ''}`;
-      if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
+      let h = `<div class="head"${headAttrs(e, cs, group)}><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}${e.test ? '<span class="tech">test</span>' : ''}`;
       // A file is named by its path below its element's folder: the folder part is shown quietly before the name.
       const cut = e.kind === 'file' ? e.name.lastIndexOf('/') + 1 : 0;
       h += `</div><div class="nm">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</div></div>`;
@@ -180,8 +178,7 @@
       if (e.code) return codeCard(e, group);
       const cs = visKids(id);
       const tech = (e.tech || []).slice(0, 4).join(' · ');
-      let h = `<div class="head"><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
-      if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
+      let h = `<div class="head"${headAttrs(e, cs, group)}><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
       h += `</div><div class="nm">${esc(e.name)}</div></div><p class="sm">${esc(e.summary)}</p>`;
       if (!group) {
         const ft = [];
@@ -697,6 +694,8 @@
       const want = sel ? '#' + sel : '';
       if (location.hash !== want) history.replaceState(null, '', want || location.pathname + location.search);
     }
+    // A header that opens and closes its card works as a button for the keyboard and screen readers too.
+    const headAttrs = (e, cs, group) => cs.length ? ` role="button" tabindex="0" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name || e.id)}"` : '';
     function toggle(id) {
       if (open.has(id)) { open.delete(id); for (const d of D.elements) if (isAncestor(id, d.id)) open.delete(d.id); }
       else open.add(id);
@@ -709,11 +708,17 @@
       const n = ev.target.closest('.node');
       if (!n) return;
       const id = n.dataset.id;
-      if (ev.target.closest('.tw')) { toggle(id); return; }
       // A click anywhere on the header of a card that has something inside opens or closes it, and shows its page.
       if (ev.target.closest('.head') && visKids(id).length) { if (sel !== id) select(id, false); toggle(id); return; }
       if (n.classList.contains('group') && !ev.target.closest('.head, .sm')) { select('', false); return; }
       select(id === sel ? '' : id, false);
+    });
+    nodes.addEventListener('keydown', (ev) => {
+      if ((ev.key !== 'Enter' && ev.key !== ' ') || !ev.target.matches('.head[role=button]')) return;
+      ev.preventDefault();
+      const id = ev.target.closest('.node').dataset.id;
+      if (sel !== id) select(id, false);
+      toggle(id);
     });
     nodes.addEventListener('pointerover', (ev) => {
       const n = ev.target.closest('.node:not(.group)');
