@@ -1,7 +1,9 @@
 # Working on Ortel
 
 Ortel maps a system's codebases and their history. Read `docs/design.md` before any change that isn't a small fix;
-section 10 has the build order. We are in **Phase A** (an Atlas-style tool for one repository, built on the full
+section 10 has the build order.
+`docs/requirements/` lists what Ortel must do, one file per type: update it in the same change when a requirement
+is added, changed, dropped or done. We are in **Phase A** (an Atlas-style tool for one repository, built on the full
 design's foundations).
 
 ## Commands

@@ -89,8 +89,8 @@ just test
 just build     # ./ortel
 ```
 
-Read [CLAUDE.md](CLAUDE.md) for the rules every change follows, and [docs/design.md](docs/design.md) for the full
-design.
+Read [CLAUDE.md](CLAUDE.md) for the rules every change follows, [docs/requirements/](docs/requirements/) for what
+Ortel must do, and [docs/design.md](docs/design.md) for the full design.
 
 ## Layout
 
@@ -115,4 +115,5 @@ skills/ortel/        the /ortel skill for Claude Code
 .claude-plugin/      Claude Code plugin and marketplace manifests
 viewer/              the static viewer: plain HTML, CSS and JavaScript plus vendored elkjs, embedded in the binary
 docs/design.md       the design
+docs/requirements/   the requirements, one file per type
 ```
