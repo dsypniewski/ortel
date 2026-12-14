@@ -592,7 +592,8 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   infrastructure definitions) sit straight inside it, each named by its path below the element's folder, and open
   into the declarations they hold (types, classes, functions, methods, with their lines; methods sit inside their
   type). Every other file (build files, docs, assets, templates) goes in one flat "Other files" section, and
-  generated code is hidden until you turn it on. Import and gRPC arrows join files, call arrows join declarations. The layout is the Eclipse
+  generated code and test code (test files and folders by each language's conventions, `facts.IsTestFile`, with
+  the calls to and from them) are hidden until you turn them on. Import and gRPC arrows join files, call arrows join declarations. The layout is the Eclipse
   Layout Kernel (elkjs, vendored in `viewer/vendor/`): layered along the arrows, nested boxes laid out with their
   contents, arrows routed at right angles with labels ("calls · gRPC", "writes · SQL"). An arrow to something inside
   a closed card ends at that card and names its real target ("calls · gRPC → Cart store"); arrows that share both

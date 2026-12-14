@@ -15,7 +15,7 @@ import (
 var declKinds = map[string]bool{"type": true, "class": true, "interface": true, "func": true, "method": true}
 
 // addSymbols adds the declaration nodes of one file.
-func (v *View) addSymbols(el, file string, fa *facts.Facts) {
+func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 	if fa == nil || fa.Generated {
 		return
 	}
@@ -39,7 +39,7 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts) {
 			methods = append(methods, s)
 			continue
 		}
-		c := Code{ID: id(s.Name, s.Line), Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End}
+		c := Code{ID: id(s.Name, s.Line), Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End, Test: test}
 		if _, ok := types[s.Name]; !ok && s.Kind != "func" {
 			types[s.Name] = c.ID
 		}
@@ -51,7 +51,7 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts) {
 		if t, m, ok := strings.Cut(s.Name, "."); ok && types[t] != "" {
 			parent, name = types[t], m
 		}
-		c := Code{ID: id(s.Name, s.Line), Parent: parent, Element: el, Kind: "symbol", Name: name, Path: file, Decl: "method", Line: s.Line, End: s.End}
+		c := Code{ID: id(s.Name, s.Line), Parent: parent, Element: el, Kind: "symbol", Name: name, Path: file, Decl: "method", Line: s.Line, End: s.End, Test: test}
 		v.Code = append(v.Code, c)
 		v.symIDs = append(v.symIDs, symRef{c.ID, s})
 	}

@@ -42,8 +42,17 @@
     const within = (x, root) => x === root || isAncestor(root, x);
     // A method inside its type reads as Type.method wherever it is named outside the type's own card.
     const name = (id) => { const e = byId.get(id); if (!e) return id; const p = e.kind === 'symbol' && byId.get(e.parent); return p && p.kind === 'symbol' ? p.name + '.' + e.name : e.name; };
-    const callsOut = new Map(), callsIn = new Map();
-    for (const l of D.codeLinks || []) if (l.kind === 'call' || l.kind === 'rpc') { callsOut.set(l.from, (callsOut.get(l.from) || 0) + 1); callsIn.set(l.to, (callsIn.get(l.to) || 0) + 1); }
+    // Calls from and to each declaration, counting test code only while it is shown.
+    let callsOut = new Map(), callsIn = new Map();
+    function countCalls() {
+      callsOut = new Map(); callsIn = new Map();
+      for (const l of D.codeLinks || []) {
+        if ((l.kind !== 'call' && l.kind !== 'rpc') || (!tTest.checked && (byId.get(l.from)?.test || byId.get(l.to)?.test))) continue;
+        callsOut.set(l.from, (callsOut.get(l.from) || 0) + 1); callsIn.set(l.to, (callsIn.get(l.to) || 0) + 1);
+      }
+    }
+    // A code link to or from test code is listed only while tests are shown.
+    const linkShown = (l) => tTest.checked || !(byId.get(l.from)?.test || byId.get(l.to)?.test);
     const filesOf = new Map();
     for (const f of D.files || []) if (f.owner) { if (!filesOf.has(f.owner)) filesOf.set(f.owner, []); filesOf.get(f.owner).push(f); }
 
@@ -53,11 +62,12 @@
     let open = new Set(store.get('open:' + scope, systems));
     let sel = '', hover = '', edgeSel = -1;
     let dir = store.get('dir', 'RIGHT');
-    const tDerived = $('#t-derived'), tDeploy = $('#t-deploy'), tInfra = $('#t-infra'), tGen = $('#t-gen');
+    const tDerived = $('#t-derived'), tDeploy = $('#t-deploy'), tInfra = $('#t-infra'), tGen = $('#t-gen'), tTest = $('#t-test');
     tDerived.checked = store.get('derived', false);
     tDeploy.checked = store.get('deploy', false);
     tInfra.checked = store.get('infra', true);
     tGen.checked = store.get('gen', false);
+    tTest.checked = store.get('test', false);
 
     // Header.
     $('#pname').textContent = D.project?.title || D.project?.name || 'Ortel';
@@ -66,7 +76,7 @@
     $('#repo').innerHTML = esc(D.repo?.id || '') + (short ? ' at ' + (D.repo.web ? `<a href="${esc(D.repo.web)}" target="_blank" rel="noopener">${esc(short)}</a>` : esc(short)) : '');
 
     // ---- What is on screen -------------------------------------------------------------------------------------
-    const shown = (id) => { const e = byId.get(id); return (tInfra.checked || e.kind !== 'infra_resource') && (tGen.checked || !e.generated); };
+    const shown = (id) => { const e = byId.get(id); return (tInfra.checked || e.kind !== 'infra_resource') && (tGen.checked || !e.generated) && (tTest.checked || !e.test); };
     const visKids = (id) => children(id).filter(shown);
     const isGroup = (id) => open.has(id) && visKids(id).length > 0;
     // The card an element is drawn in: itself, or the nearest closed ancestor (the gateway).
@@ -149,7 +159,7 @@
     function codeCard(e, group) {
       if (e.kind === 'symbol') return symbolCard(e, group);
       const cs = visKids(e.id);
-      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}`;
+      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}${e.test ? '<span class="tech">test</span>' : ''}`;
       if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
       // A file is named by its path below its element's folder: the folder part is shown quietly before the name.
       const cut = e.kind === 'file' ? e.name.lastIndexOf('/') + 1 : 0;
@@ -199,6 +209,7 @@
     // ---- Layout --------------------------------------------------------------------------------------------------
     let laid = null, current = [], seq = 0;
     async function layout(anchor) {
+      countCalls();
       const my = ++seq;
       const visible = [];
       const walk = (id) => { if (!shown(id)) return; const g = isGroup(id); visible.push({ id, group: g }); if (g) visKids(id).forEach(walk); };
@@ -554,7 +565,7 @@
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(name(e.id))}</h1><p>${kindChip(e)}<span class="chip">${esc(e.decl)}</span></p>`;
       h += `<p>${fileLink(e.path, lines)}</p>`;
       const isCall = (l) => l.kind === 'call' || l.kind === 'rpc';
-      const outs = (D.codeLinks || []).filter((l) => isCall(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && l.to === e.id);
+      const outs = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.to === e.id);
       const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : '') + (l?.via ? ' · through an interface' : '');
       const item = (id, l) => { const x = byId.get(id); return `<li>${elLink(id)} <span class="rk">${esc(x?.decl || '')}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span></li>`; };
       h += section(`Calls (${outs.length})`, outs.length ? `<ul class="rl">${outs.map((l) => item(l.to, l)).join('')}</ul>` : '');
@@ -570,7 +581,7 @@
     function codePage(e) {
       if (e.kind === 'symbol') return symbolPage(e);
       const crumbs = ancestors(e.id).reverse().map(elLink).join(' <span>›</span> ');
-      let h = `<div class="crumb">${crumbs}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}${e.lang ? `<span class="chip">${esc(e.lang)}</span> ` : ''}${e.generated ? '<span class="chip">generated</span>' : ''}</p>`;
+      let h = `<div class="crumb">${crumbs}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}${e.lang ? `<span class="chip">${esc(e.lang)}</span> ` : ''}${e.generated ? '<span class="chip">generated</span>' : ''}${e.test ? '<span class="chip">test</span>' : ''}</p>`;
       h += `<p>${e.kind === 'file' ? fileLink(e.path) : `<code>${esc(e.path || '(repository root)')}</code> · ${e.files} files`}</p>`;
       if (e.kind === 'file') {
         if (e.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(e.noIndex.reason)}.${e.noIndex.docs ? ` <a href="${esc(e.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
@@ -580,13 +591,13 @@
           const line = x.line && fileURL(e.path) ? ` <a class="lang" href="${esc(fileURL(e.path, String(x.line)))}" target="_blank" rel="noopener">L${x.line}</a>` : '';
           return `<li><span class="lang">${esc(x.kind)}</span> ${label}${line}</li>`;
         }).join('')}</ul>`);
-        const outs = (D.codeLinks || []).filter((l) => l.from === e.id), ins = (D.codeLinks || []).filter((l) => l.to === e.id);
+        const outs = (D.codeLinks || []).filter((l) => linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => linkShown(l) && l.to === e.id);
         h += section('Uses', outs.length ? `<ul class="rl">${outs.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imports')}</span> <code>${esc(l.labels.join(', '))}</code><br>${elLink(l.to)}</li>`).join('')}</ul>` : '');
         h += section('Used by', ins.length ? `<ul class="rl">${ins.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imported by')}</span><br>${elLink(l.from)}</li>`).join('')}</ul>` : '');
       } else {
-        const cs = children(e.id);
+        const cs = visKids(e.id);
         h += section('Inside', `<ul class="rl">${cs.map((c) => { const x = byId.get(c); return `<li>${kindChip(x)}${elLink(c)}${x.kind === 'folder' ? ` · ${x.files} files` : x.symbols?.length ? ` · ${x.symbols.length} declarations` : ''}</li>`; }).join('')}</ul>`);
-        const into = (D.codeLinks || []).filter((l) => l.to === e.id);
+        const into = (D.codeLinks || []).filter((l) => linkShown(l) && l.to === e.id);
         h += section('Used by', into.length ? `<ul class="rl">${into.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imported by')}</span><br>${elLink(l.from)}</li>`).join('')}</ul>` : '');
       }
       return h;
@@ -676,7 +687,7 @@
       if (sel) setPanel(true);
       if (sel && reveal) {
         let changed = false;
-        if (!shown(sel)) { tInfra.checked = true; store.set('infra', true); if (byId.get(sel).generated) { tGen.checked = true; store.set('gen', true); } changed = true; }
+        if (!shown(sel)) { tInfra.checked = true; store.set('infra', true); if (byId.get(sel).generated) { tGen.checked = true; store.set('gen', true); } if (byId.get(sel).test) { tTest.checked = true; store.set('test', true); } changed = true; }
         for (const a of ancestors(sel)) if (!open.has(a)) { open.add(a); changed = true; }
         if (changed) await layout();
         centerOn(sel);
@@ -731,8 +742,8 @@
     });
     $('#p-close').addEventListener('click', () => setPanel(false));
     $('#p-open').addEventListener('click', () => { setPanel(true); showPanel(); });
-    for (const t of [tDerived, tDeploy, tInfra, tGen]) t.addEventListener('change', () => {
-      store.set('derived', tDerived.checked); store.set('deploy', tDeploy.checked); store.set('infra', tInfra.checked); store.set('gen', tGen.checked);
+    for (const t of [tDerived, tDeploy, tInfra, tGen, tTest]) t.addEventListener('change', () => {
+      store.set('derived', tDerived.checked); store.set('deploy', tDeploy.checked); store.set('infra', tInfra.checked); store.set('gen', tGen.checked); store.set('test', tTest.checked);
       edgeSel = -1;
       layout();
       showPanel();

@@ -49,6 +49,7 @@ type Code struct {
 	Files   int          `json:"files,omitempty"` // files below a folder
 	Lang    string       `json:"lang,omitempty"`
 	Gen     bool         `json:"generated,omitempty"`
+	Test    bool         `json:"test,omitempty"`    // test code or test data, and the declarations in it
 	Symbols []CodeSymbol `json:"symbols,omitempty"` // what a file declares, in line order
 	Decl    string       `json:"decl,omitempty"`    // a symbol's kind: type, class, interface, func, method
 	Line    int          `json:"line,omitempty"`    // a symbol's first and last line
@@ -375,7 +376,7 @@ func (v *View) buildCode(m *model.Map, paths []string, owners map[string]model.O
 
 // addFile adds file f, under parent, with its declarations.
 func (v *View) addFile(el, parent, root, f string, byPath map[string]*facts.File) {
-	c := Code{ID: "f:" + f, Parent: parent, Element: el, Kind: "file", Name: strings.TrimPrefix(f, root), Path: f}
+	c := Code{ID: "f:" + f, Parent: parent, Element: el, Kind: "file", Name: strings.TrimPrefix(f, root), Path: f, Test: facts.IsTestFile(f)}
 	if fa := byPath[f].Facts; fa != nil {
 		c.Lang, c.Gen = fa.Lang, fa.Generated
 		for _, s := range fa.Symbols {
@@ -387,7 +388,7 @@ func (v *View) addFile(el, parent, root, f string, byPath map[string]*facts.File
 		}
 	}
 	v.Code = append(v.Code, c)
-	v.addSymbols(el, f, byPath[f].Facts)
+	v.addSymbols(el, f, byPath[f].Facts, c.Test)
 }
 
 // commonDir is the longest folder ("a/b/", or "") that holds every path.

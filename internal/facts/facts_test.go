@@ -306,3 +306,18 @@ func TestBuild(t *testing.T) {
 		t.Errorf("old commit: %v", err)
 	}
 }
+
+func TestIsTestFile(t *testing.T) {
+	for p, want := range map[string]bool{
+		"svc/main.go": false, "svc/main_test.go": true, "svc/testdata/in.json": true,
+		"app/test_views.py": true, "app/views_test.py": true, "app/conftest.py": true, "app/views.py": false,
+		"web/cart.test.ts": true, "web/cart.spec.js": true, "web/__tests__/x.js": true, "web/cart.ts": false,
+		"ads/src/test/java/AdTest.java": true, "ads/src/main/java/AdServiceTests.java": true, "ads/src/main/java/Ad.java": false,
+		"cart/tests/CartTests.cs": true, "cart/Cart.Tests/Fixture.cs": true, "cart/src/Contest.cs": false,
+		"e2e/run.sh": true, "docs/testing.md": false,
+	} {
+		if got := IsTestFile(p); got != want {
+			t.Errorf("IsTestFile(%q) = %v, want %v", p, got, want)
+		}
+	}
+}

@@ -96,7 +96,8 @@ the repositories the build names. If Maven Central answers "429 Too Many Request
 ## What the calls cover
 
 - A `call` link joins a function or method to a function or method it calls or refers to, in the same repository.
-  Calls into libraries and generated code aren't drawn.
+  Calls into libraries and generated code aren't drawn. Calls from tests are, but the viewer hides test code
+  until you tick "Tests".
 - When code calls an interface method, a link marked "through an interface" goes to each implementation the
   indexer knows. Any one of them may run.
 - `rpc` links follow gRPC calls between services: from the code calling a generated client to the method that

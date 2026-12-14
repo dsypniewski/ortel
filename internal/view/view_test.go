@@ -158,6 +158,8 @@ func TestWebLinks(t *testing.T) {
 
 func TestCodeLevel(t *testing.T) {
 	m, snap := shop(t)
+	snap.Files = append(snap.Files, facts.File{Path: "src/frontend/main_test.go", Facts: &facts.Facts{Lang: "go",
+		Symbols: []facts.Symbol{{Kind: "func", Name: "TestMain", Line: 5, End: 5}}}})
 	v := view.Build(m, snap, view.Project{Name: "shop"}, "", nil)
 	code := map[string]view.Code{}
 	for _, c := range v.Code {
@@ -178,6 +180,12 @@ func TestCodeLevel(t *testing.T) {
 		t.Errorf("frontend main.go: %+v", c)
 	} else if !hasSymbol(c.Symbols, "func", "main") {
 		t.Errorf("main.go declarations: %+v", c.Symbols)
+	}
+	if c := code["f:src/frontend/main_test.go"]; !c.Test || c.Parent != "shop.frontend" || code["s:src/frontend/main_test.go#TestMain"].Test != true {
+		t.Errorf("test file and its declarations aren't marked: %+v", c)
+	}
+	if code["f:src/frontend/main.go"].Test || code["s:src/frontend/main.go#main"].Test {
+		t.Error("main.go marked as a test")
 	}
 	if c, ok := code["f:src/frontend/genproto/shop.pb.go"]; !ok || c.Parent != "shop.frontend" || c.Name != "genproto/shop.pb.go" || !c.Gen {
 		t.Errorf("generated file: %+v", c)

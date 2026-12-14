@@ -175,6 +175,29 @@ func dirName(d string) string {
 	return path.Base(d)
 }
 
+// IsTestFile reports whether a file is test code or test data, by the conventions of the languages Ortel reads:
+// a test folder (test, tests, __tests__, e2e, testdata, src/test in Java, Project.Tests in .NET), or a test
+// file name (Go's _test.go, Python's test_*.py, *_test.py and conftest.py, JavaScript's *.test.* and *.spec.*,
+// Java's and C#'s *Test and *Tests classes).
+func IsTestFile(p string) bool {
+	if isTestPath(p) {
+		return true
+	}
+	base := path.Base(p)
+	stem, ext := strings.TrimSuffix(base, path.Ext(base)), path.Ext(base)
+	switch ext {
+	case ".go":
+		return strings.HasSuffix(base, "_test.go")
+	case ".py":
+		return base == "conftest.py"
+	case ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts":
+		return strings.Contains(base, ".test.") || strings.Contains(base, ".spec.")
+	case ".java", ".cs", ".kt":
+		return strings.HasSuffix(stem, "Test") || strings.HasSuffix(stem, "Tests")
+	}
+	return false
+}
+
 func isTestPath(p string) bool {
 	for _, part := range strings.Split(p, "/") {
 		l := strings.ToLower(part)

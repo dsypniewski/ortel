@@ -463,6 +463,10 @@
               "type": "string"
             }
           }
+        },
+        "test": {
+          "type": "boolean",
+          "description": "Test code or test data (by the language's conventions), or a declaration in it; hidden in the viewer until tests are turned on."
         }
       }
     }
