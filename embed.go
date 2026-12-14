@@ -1,0 +1,22 @@
+// Package ortel holds what is shared by every part of the tool: its version, the schema version of the data it
+// reads and writes, and the files embedded in the binary (JSON schemas and workspace templates).
+package ortel
+
+import "embed"
+
+// Version is the tool's version. Release builds override it with -ldflags "-X github.com/dsypniewski/ortel.Version=…".
+var Version = "0.1.0-dev"
+
+// SchemaVersion is the version of the workspace data layout this build reads and writes. Raise it only together
+// with a migration (see CLAUDE.md).
+const SchemaVersion = 1
+
+// Schemas holds the JSON schemas for every file the tool reads or writes.
+//
+//go:embed schemas/*.schema.json
+var Schemas embed.FS
+
+// Templates holds the files `ortel init` writes into a new workspace or project.
+//
+//go:embed templates
+var Templates embed.FS

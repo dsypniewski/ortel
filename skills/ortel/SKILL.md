@@ -1,0 +1,43 @@
+---
+name: ortel
+description: Set up and check Ortel workspaces, the folders that hold the projects Ortel maps (a system's repositories and the data about them). Use when the user types /ortel, wants to start mapping a codebase or a set of repositories with Ortel, or asks to add a project or repository to an Ortel workspace.
+argument-hint: "[init PROJECT --repo URL… | validate | status]"
+---
+
+# Ortel
+
+Ortel maps a system's codebases and their history. The `ortel` CLI does the deterministic work; you do the parts
+that need judgment, through briefs in this plugin's `briefs/` folder.
+
+**Current version: Phase A0.** Only workspace setup and checking exist. Mapping, the viewer and the timeline aren't
+built yet: say so if asked, and don't improvise a map by hand.
+
+## Get the CLI
+
+Check with `ortel version`. If it's missing, build it from this plugin's folder: `go build -o ~/.local/bin/ortel
+./cmd/ortel` (needs Go 1.24+), or `go install github.com/dsypniewski/ortel/cmd/ortel@latest` with
+`GOPRIVATE=github.com/dsypniewski/*` while the repository is private.
+
+## Steps
+
+**Start a project** (`/ortel init PROJECT …`):
+1. Ask where the workspace should live if it isn't clear: a git repository (needed for cloud agents later) or a
+   local folder. Never put a workspace inside the Ortel tool repository itself.
+2. Run, from the workspace folder:
+   `ortel init --title "Display name" --repo URL [--repo URL…] [--supporting URL…] PROJECT`
+   `--repo` is for repositories that are part of the system; `--supporting` for ones read for context (docs, shared
+   libraries).
+3. Run `ortel validate` and fix anything it reports.
+4. Tell the person what was created in two or three lines.
+
+**Check** (`/ortel validate`): run `ortel validate` from inside the workspace. Errors exit with code 1. Explain each
+error in plain words and offer the fix; for a version pin mismatch, explain that changing the pin is a deliberate
+upgrade.
+
+**Status** (`/ortel status`): run `ortel workspace` and summarise it.
+
+## Rules
+
+- Edit `project.json`, `notes/` and `overrides/` by hand when asked. Never edit `data/` by hand.
+- Repository ids in `project.json` are permanent once data exists: don't rename them.
+- Never put secrets in any workspace file.

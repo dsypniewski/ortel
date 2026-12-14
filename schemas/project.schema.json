@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsypniewski/ortel/schemas/project.schema.json",
+  "title": "Ortel project (<project>/project.json)",
+  "description": "One system to map: the repositories it is made of and how to read them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "repos"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": {
+      "description": "Must match the project's folder name.",
+      "$ref": "#/$defs/slug"
+    },
+    "title": {
+      "description": "Display name.",
+      "type": "string"
+    },
+    "repos": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/repo" }
+    },
+    "exclude": {
+      "description": "Path globs left out of every repository (tests, generated code, vendored code…).",
+      "$ref": "#/$defs/globs"
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "epochBudget": {
+          "description": "Target number of key moments for the whole project (Phase B).",
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 200
+        }
+      }
+    }
+  },
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    "globs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "url"],
+      "properties": {
+        "id": {
+          "description": "Short, permanent id used in repo-qualified paths (id:path/to/file). Never change it once data exists.",
+          "$ref": "#/$defs/slug"
+        },
+        "url": {
+          "description": "Clone URL (https or ssh), or a local path for a repository that is never pushed.",
+          "type": "string",
+          "minLength": 1
+        },
+        "branch": {
+          "description": "Branch to follow. Omit to use the remote's default branch.",
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "description": "core: part of the system being mapped. supporting: read for context (docs, shared libraries, infrastructure).",
+          "enum": ["core", "supporting"]
+        },
+        "exclude": {
+          "description": "Path globs left out of this repository only.",
+          "$ref": "#/$defs/globs"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+# Ortel: rebuilt when needed, never committed
+# (source clones, per-blob facts, the SQLite index, built sites)
+.cache/

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsypniewski/ortel/schemas/workspace.schema.json",
+  "title": "Ortel workspace (ortel-workspace.json)",
+  "description": "Marks a folder as an Ortel workspace, pins the tool version that may write to it, and lists its projects.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ortel", "schema", "projects"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "ortel": {
+      "description": "The tool versions allowed to write to this workspace: *, 1.2.3, >=1.2.3, ~1.2, ^0.1 …",
+      "type": "string",
+      "minLength": 1
+    },
+    "schema": {
+      "description": "Version of the workspace data layout. Changed only by `ortel migrate`.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "projects": {
+      "description": "Project folders in this workspace, sorted.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "project.schema.json#/$defs/slug" }
+    },
+    "remote": {
+      "description": "Where the workspace is kept: a git repository, or a local folder only.",
+      "enum": ["git", "local"]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsypniewski/ortel/schemas/meta.schema.json",
+  "title": "Ortel project data metadata (<project>/data/meta.json)",
+  "description": "Which data layout the project's data uses and which tool version last wrote it. No timestamps, so unchanged data stays byte-identical.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "writtenBy"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "writtenBy": {
+      "description": "The ortel version that last wrote this project's data.",
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

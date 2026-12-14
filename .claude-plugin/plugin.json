@@ -1,0 +1,7 @@
+{
+  "name": "ortel",
+  "description": "Map a system's codebases and their history: boxes you open in place, a shared timeline, and explanations of any change.",
+  "version": "0.1.0",
+  "author": { "name": "Damian Sypniewski" },
+  "repository": "https://github.com/dsypniewski/ortel"
+}

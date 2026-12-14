@@ -1,0 +1,7 @@
+{
+  "name": "ortel",
+  "owner": { "name": "Damian Sypniewski" },
+  "plugins": [
+    { "name": "ortel", "source": "./", "description": "Map a system's codebases and their history." }
+  ]
+}
