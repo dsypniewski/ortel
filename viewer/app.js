@@ -624,7 +624,7 @@
       if (downs.length) h += section(`Subtypes (${downs.length})`, `<ul class="rl">${downs.map((l) => item(l.from, l)).join('')}</ul>`);
       h += section('Uses from outside the repository', chips(e.libs));
       const cs = children(e.id);
-      h += section('Methods', cs.length ? `<ul class="rl">${cs.map((c) => item(c, null, true)).join('')}</ul>` : '');
+      h += section(e.decl === 'proto-service' ? 'RPCs' : 'Methods', cs.length ? `<ul class="rl">${cs.map((c) => item(c, null, true)).join('')}</ul>` : '');
       const file = byId.get('f:' + e.path);
       if (!D.index) h += '<p class="rk">Calls aren\'t shown: this commit hasn\'t been indexed. Run <code>ortel index</code>, then build the site again.</p>';
       else if (file?.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(file.noIndex.reason)}.${file.noIndex.docs ? ` <a href="${esc(file.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
