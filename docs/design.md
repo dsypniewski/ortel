@@ -595,7 +595,9 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   generated code and test code (test files and folders by each language's conventions, `facts.IsTestFile`, with
   the calls to and from them) are hidden until you turn them on. Import and gRPC arrows join files, call arrows join declarations. The layout is the Eclipse
   Layout Kernel (elkjs, vendored in `viewer/vendor/`): layered along the arrows, nested boxes laid out with their
-  contents, arrows routed at right angles with labels ("calls · gRPC", "writes · SQL"). An arrow to something inside
+  contents, arrows routed at right angles with labels ("calls · gRPC", "writes · SQL"). Once a card is open, a map relation's
+  arrow starts or ends at the files its evidence cites inside it (`fromFiles`, `toFiles` in the view data) instead of
+  the card's edge. An arrow to something inside
   a closed card ends at that card and names its real target ("calls · gRPC → Cart store"); arrows that share both
   ends merge with a count. Hovering or selecting a card highlights its arrows and neighbours. Map relations are
   solid and coloured by kind; derived arrows and deploy arrows are off by default; infrastructure cards can be

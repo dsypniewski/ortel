@@ -116,8 +116,18 @@
       if (tDerived.checked) for (const d of D.derived || []) list.push({ r: d, derived: true });
       for (const l of D.codeLinks || []) list.push({ r: l, codeLink: true });
       const agg = new Map();
+      // A map relation's end is its element's card, or, once that card is open, the cards on screen holding the
+      // files its evidence cites there.
+      const ends = (id, files) => {
+        const g = gate(id);
+        if (g !== id || !files?.length || !isGroup(id)) return [g];
+        const at = new Set();
+        for (const f of files) { const x = gate('f:' + f); if (x && x !== id && isAncestor(id, x)) at.add(x); }
+        return at.size ? [...at] : [g];
+      };
       for (const it of list) {
-        const a = gate(it.r.from), b = gate(it.r.to);
+        const rel = !it.codeLink && !it.derived;
+        for (const a of rel ? ends(it.r.from, it.r.fromFiles) : [gate(it.r.from)]) for (const b of rel ? ends(it.r.to, it.r.toFiles) : [gate(it.r.to)]) {
         if (!a || !b || a === b || isAncestor(a, b) || isAncestor(b, a)) continue;
         // Links between files show only once a card is open down to its code; above that, map relations speak.
         if (it.codeLink && !byId.get(a).code && !byId.get(b).code) continue;
@@ -125,6 +135,7 @@
         const k = a + '\n' + b + '\n' + type;
         if (!agg.has(k)) agg.set(k, { a, b, type, items: [] });
         agg.get(k).items.push(it);
+        }
       }
       return [...agg.values()].map((w, i) => ({ ...w, id: 'w' + i, label: wireLabel(w) }));
     }
@@ -140,8 +151,8 @@
         // A call drawn straight between two declaration cards needs no words: the arrow says it all.
         if (it.codeLink && it.r.kind === 'call' && it.r.from === w.a && it.r.to === w.b) return '';
         if (it.codeLink && it.r.kind === 'rpc' && it.r.from === w.a && it.r.to === w.b) return 'gRPC';
-        const into = it.r.to !== w.b ? ' → ' + name(it.r.to) : '';
-        const from = it.r.from !== w.a ? name(it.r.from) + ': ' : '';
+        const into = isAncestor(w.b, it.r.to) ? ' → ' + name(it.r.to) : '';
+        const from = isAncestor(w.a, it.r.from) ? name(it.r.from) + ': ' : '';
         return from + verb(it) + into;
       }
       const counts = new Map();
@@ -768,7 +779,8 @@
     });
     const dirLabel = () => { $('#b-dir').textContent = dir === 'RIGHT' ? 'Left to right' : 'Top to bottom'; };
     $('#b-dir').addEventListener('click', async () => { dir = dir === 'RIGHT' ? 'DOWN' : 'RIGHT'; store.set('dir', dir); dirLabel(); await layout(); fit(); });
-    $('#b-all').addEventListener('click', async () => { open = new Set(D.elements.filter((e) => mapKids(e.id).length).map((e) => e.id)); await layout(); fit(); });
+    // Open all opens every card with something inside, down to files and the types that hold methods.
+    $('#b-all').addEventListener('click', async () => { open = new Set([...byId.keys()].filter((id) => children(id).length)); await layout(); fit(); });
     $('#b-none').addEventListener('click', async () => { open = new Set(); await layout(); fit(); });
     document.addEventListener('keydown', (ev) => {
       if (ev.target.closest('input')) return;

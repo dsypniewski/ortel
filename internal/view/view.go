@@ -20,16 +20,16 @@ const FormatVersion = 2
 
 // View is everything the viewer shows for one project.
 type View struct {
-	Format    int              `json:"format"`
-	Project   Project          `json:"project"`
-	Repo      Repo             `json:"repo"`
-	Analysis  model.Analysis   `json:"analysis"`
-	Elements  []Element        `json:"elements"`
-	Relations []model.Relation `json:"relations"`
-	Derived   []Derived        `json:"derived"`
-	Files     []File           `json:"files"`
-	Code      []Code           `json:"code"`      // the code level: folders and files inside each element
-	CodeLinks []CodeLink       `json:"codeLinks"` // imports and gRPC calls between files, calls between declarations
+	Format    int            `json:"format"`
+	Project   Project        `json:"project"`
+	Repo      Repo           `json:"repo"`
+	Analysis  model.Analysis `json:"analysis"`
+	Elements  []Element      `json:"elements"`
+	Relations []Relation     `json:"relations"`
+	Derived   []Derived      `json:"derived"`
+	Files     []File         `json:"files"`
+	Code      []Code         `json:"code"`      // the code level: folders and files inside each element
+	CodeLinks []CodeLink     `json:"codeLinks"` // imports and gRPC calls between files, calls between declarations
 
 	Index *IndexStatus `json:"index,omitempty"` // how the calls were found; absent when the commit has no index
 
@@ -81,6 +81,13 @@ type CodeLink struct {
 	Kind   string   `json:"kind"` // grpc, import (files); call, rpc, extends, implements (declarations)
 	Labels []string `json:"labels"`
 	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
+}
+
+// Relation is a map relation, with the files its evidence cites inside each end.
+type Relation struct {
+	model.Relation
+	FromFiles []string `json:"fromFiles,omitempty"` // cited files owned by the from element or its descendants
+	ToFiles   []string `json:"toFiles,omitempty"`
 }
 
 // IndexStatus says which parts of the code the indexers covered, so the viewer can say where calls are missing.
@@ -165,15 +172,12 @@ const maxDerivedEvidence = 12
 // Build makes the view of a map. snap must be the facts of the map's commit, and calls what its indexes say
 // (nil when the commit hasn't been indexed).
 func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, calls *index.Graph) *View {
-	v := &View{Format: FormatVersion, Project: project, Analysis: m.Analysis, Relations: m.Relations,
+	v := &View{Format: FormatVersion, Project: project, Analysis: m.Analysis, Relations: []Relation{},
 		Elements: []Element{}, Files: []File{}, Code: []Code{}, CodeLinks: []CodeLink{}}
 	if len(m.Repos) > 0 {
 		r := m.Repos[0]
 		v.Repo = Repo{ID: r.ID, URL: repoURL, Commit: r.Commit, Tree: r.Tree}
 		v.Repo.Web, v.Repo.LineStyle = webBase(repoURL, r.Commit)
-	}
-	if v.Relations == nil {
-		v.Relations = []model.Relation{}
 	}
 
 	paths := make([]string, len(snap.Files))
@@ -250,6 +254,28 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 			el := &v.Elements[idx[o]]
 			el.Units = append(el.Units, Unit{Kind: u.Kind, Name: u.Name, Path: u.Path})
 		}
+	}
+
+	// Each relation's cited files inside each of its ends: where the arrow starts and ends once the card is open.
+	for _, r := range m.Relations {
+		vr := Relation{Relation: r}
+		for _, ev := range r.Evidence {
+			o := owners[ev.Path].Element
+			if byPath[ev.Path] == nil || o == "" {
+				continue
+			}
+			for a := o; a != ""; a = parent(a) {
+				if a == r.From && !slices.Contains(vr.FromFiles, ev.Path) {
+					vr.FromFiles = append(vr.FromFiles, ev.Path)
+				}
+				if a == r.To && !slices.Contains(vr.ToFiles, ev.Path) {
+					vr.ToFiles = append(vr.ToFiles, ev.Path)
+				}
+			}
+		}
+		slices.Sort(vr.FromFiles)
+		slices.Sort(vr.ToFiles)
+		v.Relations = append(v.Relations, vr)
 	}
 
 	inDir := v.buildCode(m, paths, owners, byPath)

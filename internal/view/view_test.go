@@ -58,6 +58,14 @@ func TestBuild(t *testing.T) {
 	for _, e := range v.Elements {
 		el[e.ID] = e
 	}
+	// A relation lists the files its evidence cites inside each end; files elsewhere (README.md here) are left out.
+	m2 := *m
+	m2.Relations = []model.Relation{{From: "shop.frontend", To: "shop.cart", Kind: "calls", Evidence: []model.Evidence{
+		{Path: "src/frontend/main.go"}, {Path: "src/cart/src/CartService.cs"}, {Path: "protos/shop.proto"}, {Path: "README.md"}, {Path: "src/frontend/main.go"}}}}
+	r := view.Build(&m2, snap, view.Project{Name: "shop"}, "", nil).Relations[0]
+	if !reflect.DeepEqual(r.FromFiles, []string{"src/frontend/main.go"}) || !reflect.DeepEqual(r.ToFiles, []string{"protos/shop.proto", "src/cart/src/CartService.cs"}) {
+		t.Errorf("relation ends: from %v, to %v", r.FromFiles, r.ToFiles)
+	}
 	fe := el["shop.frontend"]
 	if fe.Files != 5 || fe.Langs["go"] == 0 || !strings.Contains(strings.Join(fe.Calls, ","), "CartService") || len(fe.Routes) == 0 || len(fe.Env) == 0 {
 		t.Errorf("frontend: %+v", fe)

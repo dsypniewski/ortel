@@ -83,7 +83,7 @@
     "relations": {
       "type": "array",
       "items": {
-        "$ref": "map.schema.json#/$defs/relation"
+        "$ref": "#/$defs/relation"
       }
     },
     "derived": {
@@ -493,6 +493,61 @@
           "description": "What is special about a declaration: entry (where the program starts), init (runs when its package or module loads), constructor, test."
         }
       }
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "kind"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "map.schema.json#/$defs/id"
+        },
+        "to": {
+          "$ref": "map.schema.json#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "calls",
+            "publishes",
+            "subscribes",
+            "reads",
+            "writes",
+            "deploys",
+            "runs_on",
+            "implements",
+            "exposes",
+            "uses"
+          ]
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "inferred": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "map.schema.json#/$defs/evidence"
+          }
+        },
+        "fromFiles": {
+          "$ref": "#/$defs/strings",
+          "description": "Cited files owned by the from element or its descendants: where the arrow starts once that card is open."
+        },
+        "toFiles": {
+          "$ref": "#/$defs/strings",
+          "description": "Cited files owned by the to element or its descendants."
+        }
+      },
+      "description": "A map relation (map.schema.json), with the files its evidence cites inside each end."
     }
   }
 }
