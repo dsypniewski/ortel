@@ -39,7 +39,8 @@ Rules for the jobs agents do and the output they must produce. The briefs themse
   and relate to nothing.
 - **AG-23** *(done)* Relation evidence that cites a code file says where in it, with `lines` or a fact that has a
   line (gRPC, environment variable read, HTTP route, import), or a fact that names a declaration (a gRPC service
-  or rpc, a Terraform resource, data source or module, a CI job). Otherwise `map check` warns. The describe brief
+  or rpc, a Terraform resource, data source or module, a CI job). Otherwise `map check` warns; it warns only for
+  program source files, since a manifest cited as configuration is fine at the file. The describe brief
   covers those declarations too.
 - **AG-12** *(done)* With a previous map, the agent keeps existing ids and records what changed instead of starting
   over.

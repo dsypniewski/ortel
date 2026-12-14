@@ -14,6 +14,7 @@
     module: 'top-level code', 'proto-service': 'gRPC service', 'proto-rpc': 'rpc', 'http-route': 'HTTP route', 'proto-message': 'message', 'proto-enum': 'enum',
     'tf-resource': 'Terraform resource', 'tf-data': 'Terraform data source', 'tf-module': 'Terraform module', 'tf-provider': 'Terraform provider',
     'tf-variable': 'Terraform variable', 'tf-output': 'Terraform output', 'workflow-job': 'CI job',
+    'k8s-object': 'Kubernetes object', 'k8s-patch': 'kustomize patch', 'build-artifact': 'skaffold artifact', 'docker-stage': 'build stage',
   };
   const declName = (k) => DECL_NAMES[k] || k || '';
   // Icons for declarations with a special role (worked out in internal/view: Role).

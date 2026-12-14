@@ -233,10 +233,12 @@ type Decl struct {
 
 // declKinds are the symbol kinds that are declarations: code, plus the blocks of API definitions and
 // infrastructure files that the map's relations point at (gRPC services and their rpcs, Terraform resources,
-// data sources and modules, and CI jobs).
+// data sources and modules, CI jobs, Kubernetes objects and kustomize patches, skaffold artifacts and Dockerfile
+// stages).
 var declKinds = map[string]bool{
 	"type": true, "class": true, "interface": true, "func": true, "method": true, "module": true,
 	"proto-service": true, "proto-rpc": true, "tf-resource": true, "tf-data": true, "tf-module": true, "workflow-job": true,
+	"k8s-object": true, "k8s-patch": true, "build-artifact": true, "docker-stage": true,
 }
 
 // Decls lists a file's declarations, types and functions first, then methods and rpcs, each group in symbol order. A

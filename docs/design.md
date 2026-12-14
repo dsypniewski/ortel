@@ -648,9 +648,9 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   workflow job, and `facts.Decls` makes services, rpcs, Terraform resources, data sources and modules, and CI jobs
   declarations: they get cards (an rpc inside its service), descriptions, and relations that cite them (by fact or
   by lines) start and end at them. Messages, enums, variables, outputs and providers stay facts: relations rarely
-  point at them and they would crowd the cards. rpc links still join the client's method to the server's method;
-  they don't pass through the rpc cards. Kubernetes objects, kustomize patches, skaffold artifacts and Dockerfile
-  stages are next (CA-27).
+  point at them and they would crowd the cards. Kubernetes objects, kustomize patches, skaffold artifacts and
+  Dockerfile stages followed (dockerfile@2, yaml@4): an object spans its YAML document, a patch or artifact its entry, a stage
+  its instructions, and the images and variables a manifest sets carry their lines.
 - **Decision (2026-12-14): a gRPC service lives where it is exposed, not in its file.** API definitions are shared
   (one `protos/demo.proto` for the whole system, plus copies in several services), so nesting services in the file
   put every service in every copy. A service now sits in the element an `exposes` relation citing `grpc-serves:X`

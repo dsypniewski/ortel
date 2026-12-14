@@ -414,7 +414,11 @@
             "tf-resource",
             "tf-data",
             "tf-module",
-            "workflow-job"
+            "workflow-job",
+            "k8s-object",
+            "k8s-patch",
+            "build-artifact",
+            "docker-stage"
           ]
         },
         "line": {

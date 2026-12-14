@@ -99,10 +99,11 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-22** *(done)* A use inside a C# constructor anchored at the file. Fixed by CA-24.
 - **CA-23** *(done)* A relation whose evidence names no import and no lines anchored at the file. Fixed by CA-26:
   the map check now flags such evidence.
-- **CA-27** *(partly done)* The blocks of files that aren't code are declarations with their lines: gRPC services
+- **CA-27** *(done)* The blocks of files that aren't code are declarations with their lines: gRPC services
   and their rpcs (an rpc sits inside its service), Terraform resources, data sources and modules, and the jobs of
-  GitHub workflows. Kubernetes objects, kustomize patches, skaffold artifacts and Dockerfile stages are still not,
-  so relations that cite them stop at the file.
+  GitHub workflows, Kubernetes objects (their whole document), kustomize patches and skaffold artifacts (their
+  entry) and named Dockerfile stages. The images and environment variables a YAML file sets carry their lines, so
+  a deployment relation citing `image:X` starts at the object that runs it.
 - **CA-31** *(done, user)* A gRPC service is shown in the element the map says exposes it (an `exposes` relation
   citing `grpc-serves:X`), with its rpcs inside, not nested in a `.proto` file; the file it comes from is
   information on the card ("Defined in"). When several `.proto` files define it (shared definitions and their

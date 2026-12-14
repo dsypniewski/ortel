@@ -284,7 +284,7 @@ func (c *checker) checkAgainstFacts(m *Map, snap *facts.Snapshot, exclude []stri
 			continue
 		}
 		for _, e := range r.Evidence {
-			if f := files[e.Path]; f != nil && e.Lines == "" && len(facts.Decls(f.Facts)) > 0 && !placed(f.Facts, e.Fact) {
+			if f := files[e.Path]; f != nil && e.Lines == "" && hasCode(f.Facts) && !placed(f.Facts, e.Fact) {
 				c.warnf(where, "evidence %s: say where in the code it happens, with lines (or a fact that has a line, such as grpc-calls, env-read, an import, or a declaration such as tf-resource or workflow-job), so the arrow can start at the code that does it", e.Path)
 			}
 		}
@@ -372,6 +372,18 @@ func runnable(u facts.Unit) bool {
 		return true
 	}
 	return false
+}
+
+// hasCode reports whether a file declares program code (functions, types, code that runs when it loads), as
+// opposed to the blocks of API definitions and infrastructure files.
+func hasCode(fa *facts.Facts) bool {
+	return slices.ContainsFunc(facts.Decls(fa), func(d facts.Decl) bool {
+		switch d.Kind {
+		case "type", "class", "interface", "func", "method", "module":
+			return true
+		}
+		return false
+	})
 }
 
 // placed reports whether a cited fact says where in a code file it happens: a ref the facts give lines for, a

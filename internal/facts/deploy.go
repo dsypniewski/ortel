@@ -15,7 +15,7 @@ import (
 // ---------- Dockerfile ----------
 
 var dockerfileExtractor = &Extractor{
-	ID: "dockerfile", Version: 1,
+	ID: "dockerfile", Version: 2,
 	Match: func(p string) bool {
 		b := strings.ToLower(base(p))
 		return b == "dockerfile" || strings.HasPrefix(b, "dockerfile.") || strings.HasSuffix(b, ".dockerfile") || b == "containerfile"
@@ -28,11 +28,28 @@ var dockerFromRe = regexp.MustCompile(`(?i)^FROM\s+(?:--platform=\S+\s+)?(\S+)(?
 func extractDockerfile(src []byte) Facts {
 	f := Facts{Lang: "dockerfile"}
 	stages := map[string]bool{}
-	// Join continuation lines first.
-	text := strings.ReplaceAll(string(src), "\\\r\n", " ")
-	text = strings.ReplaceAll(text, "\\\n", " ")
-	for _, line := range strings.Split(text, "\n") {
+	// Join continuation lines, keeping the line each instruction starts on.
+	var lines []string
+	var starts, ends []int
+	cont := false
+	for i, l := range strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n") {
+		joined := strings.HasSuffix(l, "\\")
+		l = strings.TrimSuffix(l, "\\")
+		if cont {
+			lines[len(lines)-1] += " " + l
+			ends[len(ends)-1] = i + 1
+		} else {
+			lines, starts, ends = append(lines, l), append(starts, i+1), append(ends, i+1)
+		}
+		cont = joined
+	}
+	last := 0   // the last line holding an instruction
+	stage := -1 // the symbol of the stage being read
+	for n, line := range lines {
 		t := strings.TrimSpace(line)
+		if t != "" && !strings.HasPrefix(t, "#") && stage >= 0 && strings.EqualFold(strings.Fields(t)[0], "FROM") {
+			f.Symbols[stage].End, stage = last, -1
+		}
 		if t == "" || strings.HasPrefix(t, "#") {
 			continue
 		}
@@ -47,7 +64,8 @@ func extractDockerfile(src []byte) Facts {
 				}
 				if m[2] != "" {
 					stages[strings.ToLower(m[2])] = true
-					f.sym("docker-stage", m[2], stripDigest(img))
+					f.symAt("docker-stage", m[2], stripDigest(img), starts[n])
+					stage = len(f.Symbols) - 1
 				}
 			}
 		case "EXPOSE":
@@ -64,6 +82,10 @@ func extractDockerfile(src []byte) Facts {
 				f.ref("env-set", k+"="+strings.TrimSpace(v))
 			}
 		}
+		last = ends[n]
+	}
+	if stage >= 0 {
+		f.Symbols[stage].End = last
 	}
 	f.normalize()
 	return f
@@ -131,7 +153,7 @@ func jobSpans(src []byte) map[string][2]int {
 // ---------- YAML: Kubernetes, kustomize, skaffold, Helm, GitHub workflows ----------
 
 var yamlExtractor = &Extractor{
-	ID: "yaml", Version: 3,
+	ID: "yaml", Version: 4,
 	Match:   func(p string) bool { e := ext(p); return e == ".yaml" || e == ".yml" },
 	Extract: extractYAML,
 }
@@ -179,10 +201,14 @@ func extractYAML(src []byte) Facts {
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	for i := 0; ; i++ {
-		var doc map[string]any
-		err := dec.Decode(&doc)
+		var node yaml.Node
+		err := dec.Decode(&node)
 		if errors.Is(err, io.EOF) {
 			break
+		}
+		var doc map[string]any
+		if err == nil {
+			err = node.Decode(&doc)
 		}
 		if err != nil {
 			f.Errors = append(f.Errors, fmt.Sprintf("parse document %d: %s", i+1, firstLine(err)))
@@ -191,8 +217,13 @@ func extractYAML(src []byte) Facts {
 		if doc == nil {
 			continue
 		}
+		from := len(f.Symbols)
 		yamlDoc(&f, doc, src)
+		if len(node.Content) > 0 {
+			blockLines(f.Symbols[from:], node.Content[0])
+		}
 	}
+	refLines(&f, src)
 	f.normalize()
 	return f
 }
@@ -364,6 +395,95 @@ func podSpecs(kind string, spec map[string]any) []map[string]any {
 		return []map[string]any{ps}
 	}
 	return nil
+}
+
+// blockLines gives the blocks of a YAML document their lines: a Kubernetes object the whole document, a skaffold
+// artifact and a kustomize patch their entry.
+func blockLines(syms []Symbol, root *yaml.Node) {
+	set := func(kind, name string, n *yaml.Node) {
+		for i := range syms {
+			if s := &syms[i]; s.Kind == kind && s.Line == 0 && (name == "" || s.Name == name) {
+				s.Line, s.End = n.Line, lastLine(n)
+				if name != "" {
+					return
+				}
+			}
+		}
+	}
+	for _, a := range yamlGet(yamlGet(root, "build"), "artifacts").Content {
+		if img := yamlGet(a, "image"); img.Value != "" {
+			set("build-artifact", img.Value, a)
+		}
+	}
+	for _, p := range yamlGet(root, "patches").Content {
+		dec := yaml.NewDecoder(strings.NewReader(yamlGet(p, "patch").Value))
+		for {
+			var pd struct {
+				Kind     string
+				Metadata struct{ Name string }
+			}
+			if dec.Decode(&pd) != nil {
+				break
+			}
+			if pd.Kind != "" {
+				set("k8s-patch", pd.Kind+"/"+pd.Metadata.Name, p)
+			}
+		}
+	}
+	set("k8s-object", "", root) // the document's objects (a List's items too)
+}
+
+// refLines finds the lines of the images and environment variables a YAML file sets: the image: (or kustomize
+// images name:) lines naming the image, and the name: lines naming the variable.
+func refLines(f *Facts, src []byte) {
+	lines := strings.Split(string(src), "\n")
+	find := func(key, value string) []int {
+		var out []int
+		for i, l := range lines {
+			t := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "-"))
+			if k, v, ok := strings.Cut(t, ":"); ok && strings.TrimSpace(k) == key && strings.HasPrefix(strings.Trim(strings.TrimSpace(v), `"'`), value) {
+				out = append(out, i+1)
+			}
+		}
+		return out
+	}
+	for i := range f.Refs {
+		r := &f.Refs[i]
+		switch {
+		case len(r.Lines) > 0:
+		case r.Kind == "image":
+			if r.Lines = find("image", r.Value); r.Lines == nil {
+				r.Lines = find("name", r.Value)
+			}
+		case r.Kind == "env-set":
+			name, _, _ := strings.Cut(r.Value, "=")
+			r.Lines = find("name", name)
+		}
+	}
+}
+
+// yamlGet is the value of key in a mapping node, or an empty node.
+func yamlGet(n *yaml.Node, key string) *yaml.Node {
+	if n != nil && n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Value == key {
+				return n.Content[i+1]
+			}
+		}
+	}
+	return &yaml.Node{}
+}
+
+// lastLine is the last line a node's content is on (a block scalar runs below its first line).
+func lastLine(n *yaml.Node) int {
+	l := n.Line
+	if n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+		l += strings.Count(strings.TrimRight(n.Value, "\n"), "\n") + 1
+	}
+	for _, c := range n.Content {
+		l = max(l, lastLine(c))
+	}
+	return l
 }
 
 func skaffold(f *Facts, doc map[string]any) {

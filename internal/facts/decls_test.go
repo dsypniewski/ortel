@@ -1,6 +1,7 @@
 package facts
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -239,5 +240,31 @@ func TestHTTPHandlers(t *testing.T) {
 	}
 	if got, want := refsOf(py, "http-calls"), "GET /cart@13, POST /cart/empty@14"; got != want {
 		t.Errorf("python calls:\n got  %s\n want %s", got, want)
+	}
+}
+
+// Kubernetes objects span their document, kustomize patches and skaffold artifacts their entry, Dockerfile stages
+// their instructions.
+func TestDeployBlockSpans(t *testing.T) {
+	k8s := "# objects\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cart\nspec:\n  replicas: 1\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: cart\n"
+	kust := "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- base\npatches:\n- patch: |-\n    apiVersion: apps/v1\n    kind: Deployment\n    metadata:\n      name: cart\n- path: x.yaml\n"
+	sk := "apiVersion: skaffold/v4beta6\nkind: Config\nbuild:\n  artifacts:\n  - image: cart\n    context: src/cart\n  - image: web\n    context: src/web\n"
+	docker := "FROM golang:1.22 AS builder\nRUN go build \\\n  -o /app .\n\n# final\nFROM scratch AS run\nCOPY --from=builder /app /app\n"
+	cases := []struct{ name, got, want string }{
+		{"kubernetes", spansOf(extractYAML([]byte(k8s))), "k8s-object Deployment/cart@2-7, k8s-object Service/cart@9-12"},
+		{"kustomize", spansOf(extractYAML([]byte(kust))), "k8s-patch Deployment/cart@6-10"},
+		{"skaffold", spansOf(extractYAML([]byte(sk))), "build-artifact cart@5-6, build-artifact web@7-8"},
+		{"dockerfile", spansOf(extractDockerfile([]byte(docker))), "docker-stage builder@1-3, docker-stage run@6-7"},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", c.name, c.got, c.want)
+		}
+	}
+	// The images and variables a manifest sets carry their lines, so they place a relation at their object.
+	pod := "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cart\nspec:\n  template:\n    spec:\n      containers:\n      - name: server\n        image: cartservice@sha256:abc\n        env:\n        - name: REDIS_ADDR\n          value: \"redis:6379\"\n"
+	f := extractYAML([]byte(pod))
+	if got := fmt.Sprint(f.RefLines("image", "cartservice"), f.RefLines("env-set", "REDIS_ADDR=redis:6379")); got != "[10] [12]" {
+		t.Errorf("ref lines: %s", got)
 	}
 }
