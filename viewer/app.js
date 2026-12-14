@@ -81,7 +81,7 @@
     }
     function wireType(it) {
       if (it.derived) return 'derived';
-      if (it.codeLink) return it.r.kind === 'rpc' ? 'rpc' : it.r.maybe ? 'maybe' : 'code';
+      if (it.codeLink) return it.r.kind === 'rpc' ? 'rpc' : it.r.via ? 'iface' : 'code';
       const k = it.r.kind;
       if (k === 'calls' || k === 'publishes' || k === 'subscribes') return 'calls';
       if (k === 'reads' || k === 'writes') return 'data';
@@ -111,7 +111,7 @@
     }
     function verb(it) {
       if (it.derived) return it.r.kind === 'grpc' ? 'gRPC client' : 'imports';
-      if (it.codeLink) return it.r.kind === 'grpc' ? 'gRPC ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' + (it.r.maybe ? ' (maybe)' : '') : it.r.kind === 'call' ? (it.r.maybe ? 'may call' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
+      if (it.codeLink) return it.r.kind === 'grpc' ? 'gRPC ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
       const p = it.r.protocol;
       return p ? `${it.r.kind} · ${p.length <= 5 ? p.toUpperCase().replace('GRPC', 'gRPC') : p}` : it.r.kind;
     }
@@ -126,7 +126,7 @@
         return from + verb(it) + into;
       }
       const counts = new Map();
-      for (const it of w.items) { const v = it.codeLink ? (it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'call' ? (it.r.maybe ? 'may call' : 'calls') : 'imports') : it.derived ? verb(it) : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
+      for (const it of w.items) { const v = it.codeLink ? (it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.derived ? verb(it) : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
       return [...counts].map(([v, n]) => `${n} ${v}`).join(', ');
     }
 
@@ -280,7 +280,7 @@
       svg.setAttribute('width', laid.width);
       svg.setAttribute('height', laid.height);
       const byWire = new Map((laid.edges || []).map((e) => [e.id, e]));
-      let h = '<defs>' + ['calls', 'data', 'deploys', 'derived', 'code', 'rpc', 'maybe', 'other', 'hot'].map((t) =>
+      let h = '<defs>' + ['calls', 'data', 'deploys', 'derived', 'code', 'rpc', 'iface', 'other', 'hot'].map((t) =>
         `<marker id="ah-${t}" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5L10,5L0,9.5z" style="fill:${t === 'hot' ? 'var(--accent)' : `var(--w-${t})`}"/></marker>`).join('') + '</defs>';
       let labels = '';
       current.forEach((w, i) => {
@@ -555,13 +555,16 @@
       h += `<p>${fileLink(e.path, lines)}</p>`;
       const isCall = (l) => l.kind === 'call' || l.kind === 'rpc';
       const outs = (D.codeLinks || []).filter((l) => isCall(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && l.to === e.id);
-      const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : '') + (l?.maybe ? ' · maybe' : '');
+      const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : '') + (l?.via ? ' · through an interface' : '');
       const item = (id, l) => { const x = byId.get(id); return `<li>${elLink(id)} <span class="rk">${esc(x?.decl || '')}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span></li>`; };
       h += section(`Calls (${outs.length})`, outs.length ? `<ul class="rl">${outs.map((l) => item(l.to, l)).join('')}</ul>` : '');
       h += section(`Called by (${ins.length})`, ins.length ? `<ul class="rl">${ins.map((l) => item(l.from, l)).join('')}</ul>` : '');
       const cs = children(e.id);
       h += section('Methods', cs.length ? `<ul class="rl">${cs.map((c) => item(c)).join('')}</ul>` : '');
-      if (!outs.length && !ins.length) h += '<p class="rk">No calls to or from other declarations were matched. Calls are matched by name: calls into libraries aren\'t drawn, and nor are calls whose name fits more than four declarations.</p>';
+      const file = byId.get('f:' + e.path);
+      if (!D.index) h += '<p class="rk">Calls aren\'t shown: this commit hasn\'t been indexed. Run <code>ortel index</code>, then build the site again.</p>';
+      else if (file?.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(file.noIndex.reason)}.${file.noIndex.docs ? ` <a href="${esc(file.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
+      else if (!outs.length && !ins.length) h += '<p class="rk">The index finds no calls to or from other declarations of this repository. Calls into libraries and generated code aren\'t drawn.</p>';
       return h;
     }
     function codePage(e) {
@@ -570,6 +573,7 @@
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}${e.lang ? `<span class="chip">${esc(e.lang)}</span> ` : ''}${e.generated ? '<span class="chip">generated</span>' : ''}</p>`;
       h += `<p>${e.kind === 'file' ? fileLink(e.path) : `<code>${esc(e.path || '(repository root)')}</code> · ${e.files} files`}</p>`;
       if (e.kind === 'file') {
+        if (e.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(e.noIndex.reason)}.${e.noIndex.docs ? ` <a href="${esc(e.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
         if (e.symbols?.length) h += section('Declares', `<ul class="files">${e.symbols.map((x) => {
           const node = 's:' + e.path + '#' + x.name;
           const label = byId.has(node) ? `<a class="el" data-go="${esc(node)}" href="#${esc(node)}">${esc(x.name)}</a>` : esc(x.name);
@@ -629,14 +633,23 @@
       return h + '</ul>';
     }
     const keyLine = (t, label) => `<li><svg width="40" height="10"><path class="wire ${t}" d="M1,5H31"/><path d="M30,1L39,5L30,9z" style="fill:var(--w-${t})"/></svg>${esc(label)}</li>`;
+    function indexStatus() {
+      if (!D.index) return '<p>Not found yet: run <code>ortel index</code> to have each language\'s own indexer work out what calls what, then build the site again.</p>';
+      const us = D.index.units, ok = us.filter((u) => u.status === 'ok'), bad = us.filter((u) => u.status !== 'ok');
+      const where = (u) => esc(u.path ? u.path + '/' : 'the repository root');
+      let h = `<p>Found by compiler-based indexers (SCIP) in ${ok.length} of ${us.length} projects: ${[...new Set(ok.map((u) => u.tool))].map(esc).join(', ') || 'none'}.</p>`;
+      if (bad.length) h += '<p>Not indexed, so calls in these are missing:</p><ul class="rl">' + bad.map((u) => `<li>${esc(u.lang)} in ${where(u)} <span class="rk">${esc(u.message || u.status)}</span>${u.docs ? ` <a href="${esc(u.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</li>`).join('') + '</ul>';
+      return h;
+    }
     function overview() {
       const n = (k) => D.elements.filter((e) => e.kind === k).length;
       const unplaced = (D.files || []).filter((f) => !f.owner).length;
       let h = `<div class="crumb"></div><h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
       h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click its header to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
-      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('maybe', 'may call: the name fits a few declarations, such as the implementations of an interface') + '</ul>';
+      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
+      h += section('Calls between declarations', indexStatus());
       const a = D.analysis || {};
       h += section('How this map was made', `<p>Written by an agent following brief <code>${esc(a.brief || '?')}</code> in job <code>${esc(a.job || '?')}</code>${a.tool ? `, ortel ${esc(a.tool)}` : ''}. Every element and relation cites the files it comes from; the CLI checked them against the facts.</p>`);
       h += section('Top level', `<ul class="rl">${tops.map((id) => `<li>${kindChip(byId.get(id))}${elLink(id)}<br>${esc(byId.get(id).summary)}</li>`).join('')}</ul>`);

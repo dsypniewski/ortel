@@ -1,0 +1,392 @@
+package index
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/scip-code/scip/bindings/go/scip"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/dsypniewski/ortel/internal/facts"
+)
+
+// Loc is where a declaration is: its file and the line of its name (1-based).
+type Loc struct {
+	File string
+	Line int
+}
+
+// Link is one declaration calling or using another.
+type Link struct {
+	From, To Loc
+	Kind     string // call (in the same program) or rpc (a gRPC client call to the method that serves it)
+	Via      string // "interface": the call is to an interface method, and To is one of its implementations
+	Label    string // what is called: the callee's name, or Service.Method for rpc
+}
+
+// Graph is what the indexes of one repository say.
+type Graph struct {
+	Manifest *Manifest
+	Links    []Link
+}
+
+// readMeta opens an index file and returns the version of the tool that wrote it.
+func readMeta(file string) (string, error) {
+	idx, err := readIndex(file)
+	if err != nil {
+		return "", err
+	}
+	if idx.Metadata == nil || idx.Metadata.ToolInfo == nil {
+		return "", nil
+	}
+	return idx.Metadata.ToolInfo.Version, nil
+}
+
+func readIndex(file string) (*scip.Index, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	var idx scip.Index
+	if err := proto.Unmarshal(b, &idx); err != nil {
+		return nil, err
+	}
+	return &idx, nil
+}
+
+// def is a callable declaration (function, method, constructor) found in an index.
+type def struct {
+	sym  string
+	loc  Loc
+	body scip.Range // the whole declaration, 0-based
+}
+
+// Load reads the indexes in dir and works out the calls between declarations of the snapshot's files. Only
+// hand-written files of the snapshot take part: calls into generated code, dependencies or build output are
+// left out, except that a gRPC client call is followed to the method that serves it.
+func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
+	m, err := ReadManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	if m.Commit != snap.Commit {
+		return nil, fmt.Errorf("the index is of commit %s, not %s; run `ortel index` again", short(m.Commit), short(snap.Commit))
+	}
+	known := map[string]bool{}     // hand-written files of the snapshot
+	spans := map[string][][2]int{} // file -> declaration spans from the facts, 1-based, for indexers that give none
+	rpcs := map[string]string{}    // service.lower(method) -> Service.Method, from the proto files
+	for _, f := range snap.Files {
+		if f.Facts == nil {
+			continue
+		}
+		for _, s := range f.Facts.Symbols {
+			switch {
+			case s.Kind == "proto-rpc":
+				svc, meth, _ := strings.Cut(s.Name, ".")
+				rpcs[svc+"."+strings.ToLower(meth)] = s.Name
+			case (s.Kind == "func" || s.Kind == "method") && s.End > 0:
+				spans[f.Path] = append(spans[f.Path], [2]int{s.Line, s.End})
+			}
+		}
+		if !f.Facts.Generated {
+			known[f.Path] = true
+		}
+	}
+
+	defs := map[string]def{}       // symbol -> declaration
+	docDefs := map[string][]def{}  // file -> its declarations
+	impls := map[string][]string{} // interface method -> methods implementing it
+	type ref struct {
+		sym, file string
+		at        scip.Range
+	}
+	var refs []ref
+	types := map[string][]def{} // file -> type declarations, for finding gRPC servers
+	var bases []ref             // references to generated gRPC server types, in hand-written files
+
+	for _, u := range m.Units {
+		if u.Status != StatusOK {
+			continue
+		}
+		idx, err := readIndex(filepath.Join(dir, u.Index))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v; run `ortel index --force`", u.Index, err)
+		}
+		for _, d := range idx.Documents {
+			file := path.Join(u.Path, filepath.ToSlash(d.RelativePath))
+			for _, si := range d.Symbols {
+				if !callable(si.Symbol) {
+					continue
+				}
+				for _, r := range si.Relationships {
+					if r.IsImplementation && member(r.Symbol) {
+						impls[r.Symbol] = append(impls[r.Symbol], si.Symbol)
+					}
+				}
+			}
+			if !known[file] {
+				continue
+			}
+			for _, o := range d.Occurrences {
+				if scip.IsLocalSymbol(o.Symbol) {
+					continue
+				}
+				at, ok := o.SourceRange()
+				if !ok {
+					continue
+				}
+				isDef := o.SymbolRoles&int32(scip.SymbolRole_Definition) != 0
+				switch {
+				case !isDef && strings.HasSuffix(o.Symbol, "#"):
+					if serverService(o.Symbol, rpcs) != "" {
+						bases = append(bases, ref{o.Symbol, file, at})
+					}
+				case !isDef && member(o.Symbol):
+					refs = append(refs, ref{o.Symbol, file, at})
+				case isDef && strings.HasSuffix(o.Symbol, "#"):
+					// A type's body; without one, its first lines (where Java and Python name what it extends).
+					body, ok := o.EnclosingSourceRange()
+					if !ok {
+						body = scip.Range{Start: at.Start, End: scip.Position{Line: at.Start.Line + 2, Character: 1 << 20}}
+					}
+					types[file] = append(types[file], def{sym: o.Symbol, loc: Loc{file, int(at.Start.Line) + 1}, body: body})
+				case isDef && callable(o.Symbol):
+					body, ok := o.EnclosingSourceRange()
+					if !ok {
+						body, ok = factSpan(spans[file], int(at.Start.Line))
+					}
+					if !ok {
+						continue
+					}
+					dd := def{sym: o.Symbol, loc: Loc{file, int(at.Start.Line) + 1}, body: body}
+					if _, dup := defs[o.Symbol]; !dup {
+						defs[o.Symbol] = dd
+					}
+					docDefs[file] = append(docDefs[file], dd)
+				}
+			}
+		}
+	}
+
+	// gRPC servers. A method serves an rpc when it implements the generated server's method (the index records
+	// that for C# and Python), or when its type names a generated server base inside its declaration (Go embeds
+	// UnimplementedXServer, Java extends XImplBase) and the method has the rpc's name: that is how those
+	// languages bind a method to the base's.
+	servers := map[string][]string{} // service.lower(method) -> methods serving it
+	for base, ims := range impls {
+		if k := grpcKey(base, serverSuffixes, rpcs); k != "" {
+			servers[k] = append(servers[k], ims...)
+		}
+	}
+	serves := map[string]map[string]bool{} // type symbol -> services
+	for _, b := range bases {
+		var best *def
+		for i, t := range types[b.file] {
+			if contains(t.body, b.at) && (best == nil || contains(best.body, t.body)) {
+				best = &types[b.file][i]
+			}
+		}
+		if best != nil {
+			if serves[best.sym] == nil {
+				serves[best.sym] = map[string]bool{}
+			}
+			serves[best.sym][serverService(b.sym, rpcs)] = true
+		}
+	}
+	for sym := range defs {
+		owner, meth := ownerOf(sym)
+		for svc := range serves[owner] {
+			if k := svc + "." + strings.ToLower(meth); rpcs[k] != "" && !slices.Contains(servers[k], sym) {
+				servers[k] = append(servers[k], sym)
+			}
+		}
+	}
+
+	g := &Graph{Manifest: m}
+	seen := map[string]bool{}
+	add := func(from def, toSym, kind, via, label string) {
+		to, ok := defs[toSym]
+		if !ok || to.loc == from.loc {
+			return
+		}
+		k := fmt.Sprint(from.loc, to.loc, kind)
+		if seen[k] {
+			return
+		}
+		seen[k] = true
+		if label == "" {
+			label = name(toSym)
+		}
+		g.Links = append(g.Links, Link{From: from.loc, To: to.loc, Kind: kind, Via: via, Label: label})
+	}
+	clients := map[string]string{} // symbol -> service.lower(method) when it is a gRPC client method
+	for _, r := range refs {
+		// A reference belongs to the innermost declaration whose body holds it.
+		var best *def
+		for i, d := range docDefs[r.file] {
+			if contains(d.body, r.at) && (best == nil || contains(best.body, d.body)) {
+				best = &docDefs[r.file][i]
+			}
+		}
+		if best == nil {
+			continue
+		}
+		add(*best, r.sym, "call", "", "")
+		for _, im := range impls[r.sym] {
+			add(*best, im, "call", "interface", "")
+		}
+		k, ok := clients[r.sym]
+		if !ok {
+			k = grpcKey(r.sym, clientSuffixes, rpcs)
+			clients[r.sym] = k
+		}
+		if k != "" {
+			for _, s := range servers[k] {
+				add(*best, s, "rpc", "", rpcs[k])
+			}
+		}
+	}
+	sort.Slice(g.Links, func(i, j int) bool {
+		a, b := g.Links[i], g.Links[j]
+		if a.From != b.From {
+			return less(a.From, b.From)
+		}
+		if a.To != b.To {
+			return less(a.To, b.To)
+		}
+		return a.Kind < b.Kind
+	})
+	return g, nil
+}
+
+func less(a, b Loc) bool {
+	if a.File != b.File {
+		return a.File < b.File
+	}
+	return a.Line < b.Line
+}
+
+// callable reports whether a symbol is a function, method or constructor ("…().").
+func callable(sym string) bool { return strings.HasSuffix(sym, ").") }
+
+// member reports whether a symbol can be called: a function or method, or a term of a type, which is how some
+// indexers name interface methods (scip-go) and attributes that hold a callable (gRPC stubs in Python).
+func member(sym string) bool {
+	return callable(sym) || (strings.HasSuffix(sym, ".") && strings.Contains(sym, "#"))
+}
+
+// ownerOf splits a method symbol into its type's symbol and its name.
+func ownerOf(sym string) (string, string) {
+	i := strings.LastIndex(sym, "#")
+	if i < 0 || !callable(sym) {
+		return "", ""
+	}
+	return sym[:i+1], name(sym)
+}
+
+func contains(outer, inner scip.Range) bool {
+	return !less2(inner.Start, outer.Start) && !less2(outer.End, inner.End)
+}
+
+func less2(a, b scip.Position) bool {
+	return a.Line < b.Line || (a.Line == b.Line && a.Character < b.Character)
+}
+
+// factSpan is the body of the declaration whose name is on line l (0-based), from the facts: one that starts
+// on that line or up to three lines above it (attributes and annotations come first).
+func factSpan(spans [][2]int, l int) (scip.Range, bool) {
+	for d := 0; d <= 3; d++ {
+		for _, s := range spans {
+			if s[0]-1 == l-d {
+				return scip.Range{Start: scip.Position{Line: int32(s[0] - 1)}, End: scip.Position{Line: int32(s[1] - 1), Character: 1 << 20}}, true
+			}
+		}
+	}
+	return scip.Range{}, false
+}
+
+// name is a callable symbol's own name ("GetCart").
+func name(sym string) string {
+	s, err := scip.ParseSymbol(sym)
+	if err != nil || len(s.Descriptors) == 0 {
+		return ""
+	}
+	return s.Descriptors[len(s.Descriptors)-1].Name
+}
+
+// The names gRPC's code generators give the client and server side of a service, by language: Go and C# call
+// the client XClient, Python XStub and Java XBlockingStub or XFutureStub (XStub for async); servers implement
+// XServer (Go, also UnimplementedXServer), XBase (C#), XImplBase (Java) or XServicer (Python).
+var (
+	clientSuffixes = []string{"BlockingStub", "FutureStub", "Client", "Stub"}
+	serverSuffixes = []string{"ImplBase", "Servicer", "Server", "Base"}
+)
+
+// grpcKey is service.lower(method) when sym is a method of a generated gRPC client or server type of a service
+// the proto files declare, and "" otherwise.
+func grpcKey(sym string, suffixes []string, rpcs map[string]string) string {
+	if len(rpcs) == 0 {
+		return ""
+	}
+	s, err := scip.ParseSymbol(sym)
+	if err != nil || len(s.Descriptors) < 2 {
+		return ""
+	}
+	meth, typ := s.Descriptors[len(s.Descriptors)-1], s.Descriptors[len(s.Descriptors)-2]
+	if (meth.Suffix != scip.Descriptor_Method && meth.Suffix != scip.Descriptor_Term) || typ.Suffix != scip.Descriptor_Type {
+		return ""
+	}
+	for _, svc := range services(typ.Name, suffixes) {
+		if k := svc + "." + strings.ToLower(meth.Name); rpcs[k] != "" {
+			return k
+		}
+	}
+	return ""
+}
+
+// serverService is the service a generated gRPC server type serves (sym ends with the type), or "" when it is
+// not one of a service the proto files declare.
+func serverService(sym string, rpcs map[string]string) string {
+	if len(rpcs) == 0 {
+		return ""
+	}
+	s, err := scip.ParseSymbol(sym)
+	if err != nil || len(s.Descriptors) == 0 {
+		return ""
+	}
+	typ := s.Descriptors[len(s.Descriptors)-1]
+	if typ.Suffix != scip.Descriptor_Type {
+		return ""
+	}
+	for _, svc := range services(typ.Name, serverSuffixes) {
+		for k := range rpcs {
+			if strings.HasPrefix(k, svc+".") {
+				return svc
+			}
+		}
+	}
+	return ""
+}
+
+// services is what a generated type's name could make of a service name, given the suffixes its generator
+// adds (Go also prefixes Unimplemented or Unsafe to server types).
+func services(typ string, suffixes []string) []string {
+	var out []string
+	for _, pre := range []string{"", "Unimplemented", "Unsafe"} {
+		t, ok := strings.CutPrefix(typ, pre)
+		if !ok {
+			continue
+		}
+		for _, suf := range suffixes {
+			if svc, ok := strings.CutSuffix(t, suf); ok && svc != "" {
+				out = append(out, svc)
+			}
+		}
+	}
+	return out
+}

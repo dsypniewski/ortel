@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/dsypniewski/ortel/internal/facts"
 	"github.com/dsypniewski/ortel/internal/gitx"
+	"github.com/dsypniewski/ortel/internal/index"
 	"github.com/dsypniewski/ortel/internal/jsonout"
 	"github.com/dsypniewski/ortel/internal/model"
 	"github.com/dsypniewski/ortel/internal/testrepo"
@@ -47,7 +49,7 @@ func shop(t *testing.T) (*model.Map, *facts.Snapshot) {
 
 func TestBuild(t *testing.T) {
 	m, snap := shop(t)
-	v := view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git")
+	v := view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git", nil)
 
 	if v.Repo.Web != "https://github.com/acme/shop/blob/"+snap.Commit+"/" || v.Repo.LineStyle != "github" {
 		t.Errorf("web link: %q %q", v.Repo.Web, v.Repo.LineStyle)
@@ -87,7 +89,7 @@ func TestBuild(t *testing.T) {
 
 	// Deterministic, and valid against its schema.
 	a, _ := jsonout.Marshal(v)
-	b, _ := jsonout.Marshal(view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git"))
+	b, _ := jsonout.Marshal(view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git", nil))
 	if !bytes.Equal(a, b) {
 		t.Error("two builds differ")
 	}
@@ -110,7 +112,7 @@ func countUnowned(v *view.View) int {
 
 func TestWriteSite(t *testing.T) {
 	m, snap := shop(t)
-	v := view.Build(m, snap, view.Project{Name: "shop"}, "file:///x")
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "file:///x", nil)
 	if v.Repo.Web != "" {
 		t.Errorf("unknown host got a web link: %q", v.Repo.Web)
 	}
@@ -148,7 +150,7 @@ func TestWebLinks(t *testing.T) {
 		"https://example.com/r.git":      "",
 	} {
 		m := &model.Map{Repos: []model.RepoAt{{ID: "r", Commit: "c"}}}
-		if got := view.Build(m, &facts.Snapshot{}, view.Project{Name: "p"}, url).Repo.Web; got != want {
+		if got := view.Build(m, &facts.Snapshot{}, view.Project{Name: "p"}, url, nil).Repo.Web; got != want {
 			t.Errorf("%s: got %q, want %q", url, got, want)
 		}
 	}
@@ -156,7 +158,7 @@ func TestWebLinks(t *testing.T) {
 
 func TestCodeLevel(t *testing.T) {
 	m, snap := shop(t)
-	v := view.Build(m, snap, view.Project{Name: "shop"}, "")
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "", nil)
 	code := map[string]view.Code{}
 	for _, c := range v.Code {
 		if _, dup := code[c.ID]; dup {
@@ -220,17 +222,13 @@ func TestCodeLevel(t *testing.T) {
 	if c, ok := code["s:src/frontend/main.go#mustMapEnv"]; !ok || c.Kind != "symbol" || c.Parent != "f:src/frontend/main.go" || c.Decl != "func" || c.Line != 19 {
 		t.Errorf("mustMapEnv declaration: %+v", c)
 	}
-	found = false
 	for _, l := range v.CodeLinks {
-		if l.Kind == "call" && l.From == "s:src/frontend/main.go#main" && l.To == "s:src/frontend/main.go#mustMapEnv" {
-			found = true
-		}
-		if l.Kind == "call" && l.From == l.To {
-			t.Errorf("self call link: %+v", l)
+		if l.Kind == "call" || l.Kind == "rpc" {
+			t.Errorf("call link without an index: %+v", l)
 		}
 	}
-	if !found {
-		t.Errorf("no call link main -> mustMapEnv: %+v", v.CodeLinks)
+	if v.Index != nil {
+		t.Errorf("index status without an index: %+v", v.Index)
 	}
 }
 
@@ -243,62 +241,70 @@ func hasSymbol(syms []view.CodeSymbol, kind, name string) bool {
 	return false
 }
 
-// TestCallLinks checks the call matching that goes past one name: a gRPC method called on a client reaches the
-// method that serves it in another element, even when the service is registered in a different file, and a
-// method name that fits a few declarations gets a link to each, marked maybe.
-func TestCallLinks(t *testing.T) {
-	src := testrepo.New(t, map[string]string{
-		"protos/shop.proto": "syntax = \"proto3\";\npackage shop;\nservice CartService {\n  rpc GetCart(Req) returns (Cart) {}\n}\nmessage Req {}\nmessage Cart {}\n",
-		"web/go.mod":        "module example.com/web\n\ngo 1.22\n",
-		"web/main.go": `package main
-
-import (
-	pb "example.com/web/genproto"
-	"example.com/web/check"
-)
-
-func show(p check.Payload) {
-	c := pb.NewCartServiceClient(nil)
-	c.GetCart(nil)
-	p.Validate()
-}
-`,
-		"web/check/check.go": "package check\n\ntype Payload interface{ Validate() error }\ntype A struct{}\ntype B struct{}\n\nfunc (A) Validate() error { return nil }\nfunc (B) Validate() error { return nil }\n",
-		"cart/go.mod":        "module example.com/cart\n\ngo 1.22\n",
-		"cart/main.go":       "package main\n\nfunc main() {\n\tpb.RegisterCartServiceServer(nil, &server{})\n}\n",
-		"cart/handlers.go":   "package main\n\ntype server struct{}\n\nfunc (s *server) GetCart(ctx any, r any) (any, error) { return nil, nil }\n",
-	})
-	cache := t.TempDir()
-	repo, _, err := gitx.CloneOrFetch(src.URL(), filepath.Join(cache, "x.git"))
-	if err != nil {
-		t.Fatal(err)
+// TestIndexLinks checks how the calls an index found become links: each end lands on the declaration node of
+// its line (or a few lines above it, where attributes go), calls to declarations Ortel doesn't show are dropped, a call
+// through an interface keeps that mark unless the same call is also made directly, and units that weren't
+// indexed say where to read how to set their tool up.
+func TestIndexLinks(t *testing.T) {
+	m, snap := shop(t)
+	line := func(id string) int {
+		for _, c := range view.Build(m, snap, view.Project{Name: "shop"}, "", nil).Code {
+			if c.ID == id {
+				return c.Line
+			}
+		}
+		t.Fatalf("no node %s", id)
+		return 0
 	}
-	snap, _, err := facts.Build(repo, "x", "main", facts.Options{CacheDir: cache, Project: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ev := []model.Evidence{{Path: "web/main.go"}}
-	m := &model.Map{
-		Format:   model.FormatVersion,
-		Repos:    []model.RepoAt{{ID: "x", Commit: snap.Commit, Tree: snap.Tree}},
-		Analysis: model.Analysis{Job: "map-x-1", Brief: "map@2", Tool: "test", Facts: "x"},
-		Elements: []model.Element{
-			{ID: "x", Kind: model.System, Name: "X", Summary: "X.", Paths: []string{"*"}},
-			{ID: "x.web", Kind: model.Container, Parent: "x", Name: "Web", Summary: "Web.", Paths: []string{"web/"}, Evidence: ev},
-			{ID: "x.cart", Kind: model.Container, Parent: "x", Name: "Cart", Summary: "Cart.", Paths: []string{"cart/"}, Evidence: ev},
+	main, env := line("s:src/frontend/main.go#main"), line("s:src/frontend/main.go#mustMapEnv")
+	at := func(l int) index.Loc { return index.Loc{File: "src/frontend/main.go", Line: l} }
+	g := &index.Graph{
+		Manifest: &index.Manifest{Units: []index.UnitResult{
+			{Unit: index.Unit{Lang: "go", Path: "src/frontend"}, Tool: "scip-go", Status: index.StatusOK, Index: "go-src-frontend.scip"},
+			{Unit: index.Unit{Lang: "csharp", Path: "src/cart"}, Tool: "scip-dotnet", Status: index.StatusNoTool, Message: "dotnet is not installed"},
+		}},
+		Links: []index.Link{
+			{From: at(main), To: at(env), Kind: "call", Via: "interface", Label: "mustMapEnv"},
+			{From: at(main), To: at(env), Kind: "call", Label: "mustMapEnv"},
+			{From: at(env), To: index.Loc{File: "src/frontend/genproto/shop.pb.go", Line: 3}, Kind: "call", Label: "X"},
 		},
 	}
-	v := view.Build(m, snap, view.Project{Name: "x"}, "")
-	got := map[string]view.CodeLink{}
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "", g)
+	var calls []view.CodeLink
 	for _, l := range v.CodeLinks {
-		got[l.From+" "+l.To] = l
-	}
-	if l, ok := got["s:web/main.go#show s:cart/handlers.go#server.GetCart"]; !ok || l.Kind != "rpc" || l.Maybe {
-		t.Errorf("rpc link: %+v (all: %+v)", l, v.CodeLinks)
-	}
-	for _, to := range []string{"s:web/check/check.go#A.Validate", "s:web/check/check.go#B.Validate"} {
-		if l, ok := got["s:web/main.go#show "+to]; !ok || l.Kind != "call" || !l.Maybe {
-			t.Errorf("maybe link to %s: %+v (all: %+v)", to, l, v.CodeLinks)
+		if l.Kind == "call" {
+			calls = append(calls, l)
 		}
+	}
+	want := view.CodeLink{From: "s:src/frontend/main.go#main", To: "s:src/frontend/main.go#mustMapEnv", Kind: "call", Labels: []string{"mustMapEnv"}}
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {
+		t.Errorf("call links: %+v", calls)
+	}
+	if v.Index == nil || len(v.Index.Units) != 2 {
+		t.Fatalf("index status: %+v", v.Index)
+	}
+	if u := v.Index.Units[1]; u.Status != "no-tool" || !strings.HasSuffix(u.Docs, "docs/indexing.md#c-and-net") {
+		t.Errorf("missing tool: %+v", u)
+	}
+	if u := v.Index.Units[0]; u.Docs != "" {
+		t.Errorf("indexed unit has docs: %+v", u)
+	}
+	for _, c := range v.Code {
+		switch c.ID {
+		case "f:src/frontend/main.go":
+			if c.NoIndex != nil {
+				t.Errorf("indexed file marked: %+v", c.NoIndex)
+			}
+		case "f:src/cart/src/CartService.cs":
+			if c.NoIndex == nil || c.NoIndex.Reason != "dotnet is not installed" || !strings.HasSuffix(c.NoIndex.Docs, "#c-and-net") {
+				t.Errorf("unindexed file: %+v", c.NoIndex)
+			}
+		}
+	}
+	a, _ := jsonout.Marshal(v)
+	f := filepath.Join(t.TempDir(), "view.json")
+	os.WriteFile(f, a, 0o644)
+	if r := validate.JSONFile(f, "view.schema.json"); !r.OK() {
+		t.Errorf("view fails its schema: %v", r.Issues)
 	}
 }

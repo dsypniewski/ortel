@@ -19,7 +19,7 @@
   ],
   "properties": {
     "format": {
-      "const": 1
+      "const": 2
     },
     "project": {
       "type": "object",
@@ -151,9 +151,57 @@
           "labels": {
             "$ref": "#/$defs/strings"
           },
-          "maybe": {
-            "type": "boolean",
-            "description": "The call could mean any of a few declarations (an interface with several implementations, say); each gets a link marked maybe."
+          "via": {
+            "const": "interface",
+            "description": "The call is to an interface method; this link goes to one of its implementations."
+          }
+        }
+      }
+    },
+    "index": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "units"
+      ],
+      "description": "Which code the compiler-based indexers covered (`ortel index`). Absent when the commit hasn't been indexed: then no calls are shown.",
+      "properties": {
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "lang",
+              "path",
+              "tool",
+              "status"
+            ],
+            "properties": {
+              "lang": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "no-tool",
+                  "failed"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "docs": {
+                "type": "string",
+                "description": "Where to read how to set the tool up, for a unit that wasn't indexed."
+              }
+            }
           }
         }
       }
@@ -398,6 +446,23 @@
         "end": {
           "type": "integer",
           "minimum": 1
+        },
+        "noIndex": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reason"
+          ],
+          "description": "A hand-written source file whose calls the index lacks, and why.",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "docs": {
+              "type": "string"
+            }
+          }
         }
       }
     }

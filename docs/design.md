@@ -581,7 +581,7 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
 - The map format is the state at one commit. Phase B keeps the same element shape and stores one state per epoch.
 
 **What A3 built** (2026-12-14):
-- `internal/view` builds the data the viewer reads (format 1, schemas/view.schema.json): the map, and for each element
+- `internal/view` builds the data the viewer reads (format 2, schemas/view.schema.json): the map, and for each element
   what the facts say about the files it owns (file counts with and without its descendants, languages, build units,
   gRPC services served and called, routes, environment variables read), every file with its owner, web links for
   GitHub and GitLab, and arrows derived from facts alone (gRPC clients matched to the elements that serve the
@@ -602,16 +602,28 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   the web host, children, facts, derived arrows, owned patterns and files; a file's page lists its declarations,
   each linked to its line. Clicking an arrow lists what it stands for. Search covers element names, ids, summaries
   and file paths.
-- The code extractors (go@4, js@3, ts@3, python@3, java@3, csharp@3) record each declaration with its first and
-  last line and the names it calls, in a small encoding: `F` a plain call, `T.M` a method of a known type, `.M` a
-  method on an unknown receiver, `@pkg.F` a member of an imported package or module. `internal/view` resolves
-  these names to declarations in the same repository, nearest first (same type, file, Go package, the Go packages
-  the file imports, then element for languages without packages). A method of a gRPC service the element calls
-  (the .proto files list the methods) that matches nothing nearby goes to the code serving that service, preferring
-  the file that registers it (`rpc` links). When a name fits two to four declarations, such as the implementations
-  of an interface, each gets a link marked `maybe`; past four, nothing is drawn. Calls into libraries are left out.
-  It is a name-based guess, not a type checker: good enough to read the code's shape, and wrong now and then where
-  names repeat.
+- The code extractors (go@5, js@4, ts@4, python@4, java@4, csharp@4) record each declaration with its first and
+  last line, and nothing about calls.
+- **Decision (2026-12-14): calls come from compiler-based indexers, never from matching names.** A first version
+  matched the names a declaration calls to declarations; checked against SCIP indexers on microservices-demo, every
+  link only name matching found was wrong, and it missed real ones. `ortel index` (`internal/index`) now finds the
+  units of a repository (Go modules, npm packages, Python projects, .NET solutions and projects, Gradle and Maven
+  builds), checks the commit out under `.cache/checkouts/`, and runs each language's SCIP indexer (scip-go,
+  scip-typescript, scip-python, scip-dotnet, scip-java), which use the language's own compiler or type checker. The
+  indexes and a manifest (`index.json`, schemas/index.schema.json) go under `.cache/index/<project>/<repo>/<tree>/`.
+  A language whose indexer or runtime isn't installed is skipped with a warning that links its setup in
+  docs/indexing.md; the viewer says which files lack calls and why. Indexing downloads the code's dependencies, the
+  one exception to the CLI working offline; it is a separate command so `facts`, `map` and the viewer stay offline.
+  When the site is built, the indexes are read (Go bindings `github.com/scip-code/scip/bindings/go/scip`): each
+  reference inside a function's body becomes a `call` link to the declaration it resolves to (body ranges come from
+  the index, or from the facts' spans for indexers that give none, such as scip-dotnet); a call to an interface
+  method also links to each implementation the index records, marked `via: interface`. gRPC client calls are
+  followed across services (`rpc` links): the client side is a method of a generated stub type (XClient, XStub,
+  XBlockingStub, XFutureStub), the server side a method that implements the generated base's method, or a method of
+  a type that names the generated base inside its declaration (Go embeds UnimplementedXServer, Java extends
+  XImplBase) with the rpc's name, which is how those languages bind it. Only services the .proto files declare
+  count. Services that load their protos at run time (Node's @grpc/proto-loader) can't be followed. Calls into
+  libraries and generated code are left out.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
 - **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React, plus one vendored

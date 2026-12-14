@@ -11,7 +11,7 @@ import (
 )
 
 var goExtractor = &Extractor{
-	ID: "go", Version: 4,
+	ID: "go", Version: 5,
 	Match:   func(p string) bool { return ext(p) == ".go" },
 	Extract: extractGo,
 }

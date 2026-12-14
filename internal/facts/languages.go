@@ -13,7 +13,7 @@ import (
 // ---------- JavaScript / TypeScript ----------
 
 var jsExtractor = &Extractor{
-	ID: "js", Version: 3,
+	ID: "js", Version: 4,
 	Match: func(p string) bool {
 		switch ext(p) {
 		case ".js", ".mjs", ".cjs", ".jsx":
@@ -25,7 +25,7 @@ var jsExtractor = &Extractor{
 }
 
 var tsExtractor = &Extractor{
-	ID: "ts", Version: 3,
+	ID: "ts", Version: 4,
 	Match: func(p string) bool {
 		switch ext(p) {
 		case ".ts", ".tsx", ".mts", ".cts":
@@ -106,7 +106,7 @@ func extractPackageJSON(src []byte) Facts {
 // ---------- Python ----------
 
 var pythonExtractor = &Extractor{
-	ID: "python", Version: 3,
+	ID: "python", Version: 4,
 	Match:   func(p string) bool { return ext(p) == ".py" },
 	Extract: extractPython,
 }
@@ -190,7 +190,7 @@ func extractRequirements(src []byte) Facts {
 // ---------- Java ----------
 
 var javaExtractor = &Extractor{
-	ID: "java", Version: 3,
+	ID: "java", Version: 4,
 	Match:   func(p string) bool { e := ext(p); return e == ".java" || e == ".kt" },
 	Extract: extractJava,
 }
@@ -328,7 +328,7 @@ func extractPom(src []byte) Facts {
 // ---------- C# ----------
 
 var csharpExtractor = &Extractor{
-	ID: "csharp", Version: 3,
+	ID: "csharp", Version: 4,
 	Match:   func(p string) bool { return ext(p) == ".cs" },
 	Extract: extractCSharp,
 }

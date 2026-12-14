@@ -18,7 +18,7 @@ import (
 
 // FormatVersion is the version of the snapshot format (schemas/facts.schema.json). Raise it when the shape
 // changes; old cached snapshots are then ignored and rebuilt.
-const FormatVersion = 1
+const FormatVersion = 2
 
 // Snapshot is every fact about one repository at one commit.
 type Snapshot struct {

@@ -22,7 +22,9 @@ design's foundations).
    optional field doesn't.
 5. **Element ids are permanent** (design section 9). Code that writes the model must never rename, reuse or drop an
    id; it records `renamed`, `split`, `merged` or `retired` instead.
-6. **The CLI stays deterministic and offline**, apart from git fetches. Anything that needs judgment is an agent
+6. **The CLI stays deterministic and offline**, apart from git fetches and `ortel index`, which runs each
+   language's indexer and so downloads the code's dependencies (docs/indexing.md). Calls between declarations come
+   only from those indexes, never from matching names. Anything that needs judgment is an agent
    job (a brief in `briefs/` plus a schema for its output), never a model call from Go.
 7. **Few dependencies.** Prefer the standard library. A new dependency needs a reason in the PR description.
 8. **User-facing text is plain**: short sentences, say what to do next, no jargon in error messages.
@@ -30,7 +32,7 @@ design's foundations).
 ## Code layout
 
 - `cmd/ortel`: command parsing and output only; logic lives in `internal/`.
-- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts, model, mapjob, view;
+- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts, index, model, mapjob, view;
   later query…).
 - `internal/model`: the map and its rules (`Check`). Every rule a brief states that can be checked mechanically
   belongs here too, with a test in `model_test.go` that shows it firing.

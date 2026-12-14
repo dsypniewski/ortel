@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["format", "repo", "commit", "tree", "extractors", "summary", "units", "files"],
   "properties": {
-    "format": { "const": 1 },
+    "format": { "const": 2 },
     "repo": { "$ref": "project.schema.json#/$defs/slug" },
     "commit": { "$ref": "#/$defs/sha" },
     "tree": { "$ref": "#/$defs/sha" },
@@ -73,7 +73,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["kind", "name"],
-            "properties": { "kind": { "type": "string" }, "name": { "type": "string" }, "detail": { "type": "string" }, "line": { "type": "integer", "minimum": 1 }, "end": { "type": "integer", "minimum": 1 }, "calls": { "type": "array", "items": { "type": "string", "minLength": 1 } } }
+            "properties": { "kind": { "type": "string" }, "name": { "type": "string" }, "detail": { "type": "string" }, "line": { "type": "integer", "minimum": 1 }, "end": { "type": "integer", "minimum": 1 } }
           }
         },
         "refs": {

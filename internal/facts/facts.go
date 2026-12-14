@@ -38,8 +38,6 @@ type Symbol struct {
 	Detail string `json:"detail,omitempty"`
 	Line   int    `json:"line,omitempty"` // where it is declared, for code declarations
 	End    int    `json:"end,omitempty"`  // its last line, for code declarations
-	// Calls are the names a code declaration calls or uses, as written (see decls.go for the forms).
-	Calls []string `json:"calls,omitempty"`
 }
 
 // Ref is something a file points at.

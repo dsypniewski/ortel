@@ -11,11 +11,12 @@ import (
 	"strings"
 
 	"github.com/dsypniewski/ortel/internal/facts"
+	"github.com/dsypniewski/ortel/internal/index"
 	"github.com/dsypniewski/ortel/internal/model"
 )
 
 // FormatVersion is the version of the view data (schemas/view.schema.json).
-const FormatVersion = 1
+const FormatVersion = 2
 
 // View is everything the viewer shows for one project.
 type View struct {
@@ -30,7 +31,9 @@ type View struct {
 	Code      []Code           `json:"code"`      // the code level: folders and files inside each element
 	CodeLinks []CodeLink       `json:"codeLinks"` // imports and gRPC calls between files, calls between declarations
 
-	symIDs []symRef // declaration nodes in the order they were added, for callLinks
+	Index *IndexStatus `json:"index,omitempty"` // how the calls were found; absent when the commit has no index
+
+	symIDs []symRef // declaration nodes in the order they were added, for indexLinks
 }
 
 // Code is a folder or file inside an element: the level below the map, worked out from the files it owns. Folder
@@ -50,6 +53,13 @@ type Code struct {
 	Decl    string       `json:"decl,omitempty"`    // a symbol's kind: type, class, interface, func, method
 	Line    int          `json:"line,omitempty"`    // a symbol's first and last line
 	End     int          `json:"end,omitempty"`
+	NoIndex *NoIndex     `json:"noIndex,omitempty"` // a source file whose calls the index lacks, and why
+}
+
+// NoIndex says why a source file's calls aren't known.
+type NoIndex struct {
+	Reason string `json:"reason"`
+	Docs   string `json:"docs,omitempty"` // how to set up what is missing
 }
 
 // CodeSymbol is something a file declares: a type, class, function or method, or a contract, resource or object.
@@ -66,7 +76,22 @@ type CodeLink struct {
 	To     string   `json:"to"`
 	Kind   string   `json:"kind"` // grpc, import (files); call, rpc (declarations)
 	Labels []string `json:"labels"`
-	Maybe  bool     `json:"maybe,omitempty"` // one of a few declarations the call could mean
+	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
+}
+
+// IndexStatus says which parts of the code the indexers covered, so the viewer can say where calls are missing.
+type IndexStatus struct {
+	Units []IndexUnit `json:"units"`
+}
+
+// IndexUnit is one indexed unit (see internal/index).
+type IndexUnit struct {
+	Lang    string `json:"lang"`
+	Path    string `json:"path"`
+	Tool    string `json:"tool"`
+	Status  string `json:"status"` // ok, no-tool, failed
+	Message string `json:"message,omitempty"`
+	Docs    string `json:"docs,omitempty"` // how to set the tool up, when it is missing or failed
 }
 
 // Project names the project.
@@ -133,8 +158,9 @@ type File struct {
 // maxDerivedEvidence caps the evidence listed per derived arrow.
 const maxDerivedEvidence = 12
 
-// Build makes the view of a map. snap must be the facts of the map's commit.
-func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string) *View {
+// Build makes the view of a map. snap must be the facts of the map's commit, and calls what its indexes say
+// (nil when the commit hasn't been indexed).
+func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, calls *index.Graph) *View {
 	v := &View{Format: FormatVersion, Project: project, Analysis: m.Analysis, Relations: m.Relations,
 		Elements: []Element{}, Files: []File{}, Code: []Code{}, CodeLinks: []CodeLink{}}
 	if len(m.Repos) > 0 {
@@ -224,11 +250,68 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string) 
 
 	inDir := v.buildCode(m, paths, owners, byPath)
 	v.Derived, v.CodeLinks = derive(snap, owners, byPath, inDir)
-	v.CodeLinks = append(v.CodeLinks, v.callLinks(snap, byPath)...)
+	if calls != nil {
+		v.CodeLinks = append(v.CodeLinks, v.indexLinks(calls)...)
+		v.Index = &IndexStatus{Units: []IndexUnit{}}
+		for _, u := range calls.Manifest.Units {
+			iu := IndexUnit{Lang: u.Lang, Path: u.Path, Tool: u.Tool, Status: u.Status, Message: u.Message}
+			if u.Status != index.StatusOK {
+				iu.Docs = index.DocsURL + "#" + index.Tools[u.Lang].Anchor
+			}
+			v.Index.Units = append(v.Index.Units, iu)
+		}
+		v.markUnindexed(calls.Manifest)
+	}
 	slices.SortFunc(v.CodeLinks, func(a, b CodeLink) int {
 		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
 	})
 	return v
+}
+
+// indexedLangs are the file languages each unit language's indexer reads.
+var indexedLangs = map[string][]string{
+	"go": {"go"}, "typescript": {"typescript", "javascript"}, "javascript": {"javascript"}, "python": {"python"},
+	"csharp": {"csharp"}, "java": {"java"},
+}
+
+// markUnindexed notes on each hand-written source file that no indexed unit covers why its calls are missing:
+// its unit's tool is missing or failed, or it belongs to no unit.
+func (v *View) markUnindexed(m *index.Manifest) {
+	for i := range v.Code {
+		c := &v.Code[i]
+		if c.Kind != "file" || c.Gen {
+			continue
+		}
+		var best *index.UnitResult
+		known := false
+		for _, ls := range indexedLangs {
+			known = known || slices.Contains(ls, c.Lang)
+		}
+		for j, u := range m.Units {
+			if !slices.Contains(indexedLangs[u.Lang], c.Lang) {
+				continue
+			}
+			if (u.Path == "" || strings.HasPrefix(c.Path, u.Path+"/")) && (best == nil || len(u.Path) > len(best.Path)) {
+				best = &m.Units[j]
+			}
+		}
+		switch {
+		case best == nil && known:
+			c.NoIndex = &NoIndex{Reason: "it is in no project an indexer could run on (no build file such as go.mod, package.json or pyproject.toml above it)"}
+		case best == nil || best.Status == index.StatusOK:
+		case best.Status == index.StatusNoTool:
+			c.NoIndex = &NoIndex{Reason: best.Message, Docs: index.DocsURL + "#" + index.Tools[best.Lang].Anchor}
+		default:
+			c.NoIndex = &NoIndex{Reason: best.Tool + " failed on " + displayDir(best.Path), Docs: index.DocsURL + "#" + index.Tools[best.Lang].Anchor}
+		}
+	}
+}
+
+func displayDir(p string) string {
+	if p == "" {
+		return "the repository root"
+	}
+	return p + "/"
 }
 
 // maxSymbols caps the declarations listed per file.

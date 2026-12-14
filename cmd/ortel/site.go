@@ -37,7 +37,11 @@ func loadView(w *workspace.Workspace, p *workspace.Project) (*view.View, error) 
 	if err != nil {
 		return nil, err
 	}
-	return view.Build(m, snap, view.Project{Name: p.Name, Title: p.Title}, r.URL), nil
+	calls, err := loadIndex(w, p, snap)
+	if err != nil {
+		return nil, err
+	}
+	return view.Build(m, snap, view.Project{Name: p.Name, Title: p.Title}, r.URL, calls), nil
 }
 
 func cmdBuildSite(args []string, tool semver.Version, out io.Writer) error {
