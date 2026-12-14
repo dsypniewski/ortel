@@ -55,6 +55,7 @@ type Code struct {
 	Line    int          `json:"line,omitempty"`    // a symbol's first and last line
 	End     int          `json:"end,omitempty"`
 	NoIndex *NoIndex     `json:"noIndex,omitempty"` // a source file whose calls the index lacks, and why
+	Supers  []string     `json:"supers,omitempty"`  // the types a type extends or implements, by name
 }
 
 // NoIndex says why a source file's calls aren't known.
@@ -75,7 +76,7 @@ type CodeSymbol struct {
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // grpc, import (files); call, rpc (declarations)
+	Kind   string   `json:"kind"` // grpc, import (files); call, rpc, extends, implements (declarations)
 	Labels []string `json:"labels"`
 	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
 }

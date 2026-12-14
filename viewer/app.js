@@ -51,6 +51,7 @@
         callsOut.set(l.from, (callsOut.get(l.from) || 0) + 1); callsIn.set(l.to, (callsIn.get(l.to) || 0) + 1);
       }
     }
+    const isHier = (l) => l.kind === 'extends' || l.kind === 'implements';
     // A code link to or from test code is listed only while tests are shown.
     const linkShown = (l) => tTest.checked || !(byId.get(l.from)?.test || byId.get(l.to)?.test);
     const filesOf = new Map();
@@ -91,7 +92,7 @@
     }
     function wireType(it) {
       if (it.derived) return 'derived';
-      if (it.codeLink) return it.r.kind === 'rpc' ? 'rpc' : it.r.via ? 'iface' : 'code';
+      if (it.codeLink) return it.r.kind === 'rpc' ? 'rpc' : isHier(it.r) ? 'inherit' : it.r.via ? 'iface' : 'code';
       const k = it.r.kind;
       if (k === 'calls' || k === 'publishes' || k === 'subscribes') return 'calls';
       if (k === 'reads' || k === 'writes') return 'data';
@@ -121,7 +122,7 @@
     }
     function verb(it) {
       if (it.derived) return it.r.kind === 'grpc' ? 'gRPC client' : 'imports';
-      if (it.codeLink) return it.r.kind === 'grpc' ? 'gRPC ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
+      if (it.codeLink) return isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
       const p = it.r.protocol;
       return p ? `${it.r.kind} · ${p.length <= 5 ? p.toUpperCase().replace('GRPC', 'gRPC') : p}` : it.r.kind;
     }
@@ -136,7 +137,7 @@
         return from + verb(it) + into;
       }
       const counts = new Map();
-      for (const it of w.items) { const v = it.codeLink ? (it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.derived ? verb(it) : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
+      for (const it of w.items) { const v = it.codeLink ? (isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.derived ? verb(it) : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
       return [...counts].map(([v, n]) => `${n} ${v}`).join(', ');
     }
 
@@ -288,7 +289,7 @@
       svg.setAttribute('width', laid.width);
       svg.setAttribute('height', laid.height);
       const byWire = new Map((laid.edges || []).map((e) => [e.id, e]));
-      let h = '<defs>' + ['calls', 'data', 'deploys', 'derived', 'code', 'rpc', 'iface', 'other', 'hot'].map((t) =>
+      let h = '<defs>' + ['calls', 'data', 'deploys', 'derived', 'code', 'rpc', 'iface', 'inherit', 'other', 'hot'].map((t) =>
         `<marker id="ah-${t}" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5L10,5L0,9.5z" style="fill:${t === 'hot' ? 'var(--accent)' : `var(--w-${t})`}"/></marker>`).join('') + '</defs>';
       let labels = '';
       current.forEach((w, i) => {
@@ -568,16 +569,21 @@
       h += `<p>${fileLink(e.path, lines)}</p>`;
       const isCall = (l) => l.kind === 'call' || l.kind === 'rpc';
       const outs = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.to === e.id);
-      const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : '') + (l?.via ? ' · through an interface' : '');
+      const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : '') + (l?.via ? ' · through an interface' : '') + (l && isHier(l) ? ' · ' + l.kind : '');
       const item = (id, l) => { const x = byId.get(id); return `<li>${elLink(id)} <span class="rk">${esc(x?.decl || '')}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span></li>`; };
       h += section(`Calls (${outs.length})`, outs.length ? `<ul class="rl">${outs.map((l) => item(l.to, l)).join('')}</ul>` : '');
       h += section(`Called by (${ins.length})`, ins.length ? `<ul class="rl">${ins.map((l) => item(l.from, l)).join('')}</ul>` : '');
+      // The class hierarchy: what this type builds on (linked when it is in the repository) and what builds on it.
+      const ups = (D.codeLinks || []).filter((l) => isHier(l) && l.from === e.id && linkShown(l));
+      const downs = (D.codeLinks || []).filter((l) => isHier(l) && l.to === e.id && linkShown(l));
+      if (e.supers?.length) h += section('Extends or implements', `<ul class="rl">${e.supers.map((n) => { const l = ups.find((u) => u.labels.includes(n)); return l ? item(l.to, l) : `<li><code>${esc(n)}</code> <span class="rk">declared outside this repository's own code</span></li>`; }).join('')}</ul>`);
+      if (downs.length) h += section(`Subtypes (${downs.length})`, `<ul class="rl">${downs.map((l) => item(l.from, l)).join('')}</ul>`);
       const cs = children(e.id);
       h += section('Methods', cs.length ? `<ul class="rl">${cs.map((c) => item(c)).join('')}</ul>` : '');
       const file = byId.get('f:' + e.path);
       if (!D.index) h += '<p class="rk">Calls aren\'t shown: this commit hasn\'t been indexed. Run <code>ortel index</code>, then build the site again.</p>';
       else if (file?.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(file.noIndex.reason)}.${file.noIndex.docs ? ` <a href="${esc(file.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
-      else if (!outs.length && !ins.length) h += '<p class="rk">The index finds no calls to or from other declarations of this repository. Calls into libraries and generated code aren\'t drawn.</p>';
+      else if (!outs.length && !ins.length && (e.decl === 'func' || e.decl === 'method')) h += '<p class="rk">The index finds no calls to or from other declarations of this repository. Calls into libraries and generated code aren\'t drawn.</p>';
       return h;
     }
     function codePage(e) {
@@ -660,7 +666,7 @@
       let h = `<div class="crumb"></div><h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
       h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click the + before its name to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
-      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + '</ul>';
+      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + keyLine('inherit', 'extends or implements: a class or type and the one it builds on') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
       h += section('Calls between declarations', indexStatus());
       const a = D.analysis || {};

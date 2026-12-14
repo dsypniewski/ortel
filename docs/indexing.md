@@ -93,7 +93,7 @@ Move the resulting `scip-java` file to a folder on your `PATH`. Dependencies are
 the repositories the build names. If Maven Central answers "429 Too Many Requests", wait a minute and run
 `ortel index` again.
 
-## What the calls cover
+## What the calls and the class hierarchy cover
 
 - A `call` link joins a function or method to a function or method it calls or refers to, in the same repository.
   Calls into libraries and generated code aren't drawn. Calls from tests are, but the viewer hides test code
@@ -104,3 +104,6 @@ the repositories the build names. If Maven Central answers "429 Too Many Request
   serves that rpc. This works for Go, Java, C# and Python servers, for services declared in the repository's
   `.proto` files. Services that load their `.proto` files at run time (Node's `@grpc/proto-loader`, for example)
   can't be followed.
+- `extends` and `implements` links draw the class hierarchy: a class, struct or type and the class or interface it
+  builds on, as the indexer records it (for Go, a type and the interfaces it satisfies). A type's page also names
+  the supertypes declared outside the repository's own code, such as library interfaces and generated gRPC bases.

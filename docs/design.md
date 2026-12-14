@@ -623,7 +623,9 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   XBlockingStub, XFutureStub), the server side a method that implements the generated base's method, or a method of
   a type that names the generated base inside its declaration (Go embeds UnimplementedXServer, Java extends
   XImplBase) with the rpc's name, which is how those languages bind it. Only services the .proto files declare
-  count. Services that load their protos at run time (Node's @grpc/proto-loader) can't be followed. Calls into
+  count. The class hierarchy comes from the same indexes: each type's implementation relationships become
+  `extends` or `implements` links when both types are drawn, and the type's `supers` list names every supertype,
+  including those in libraries and generated code. Services that load their protos at run time (Node's @grpc/proto-loader) can't be followed. Calls into
   libraries and generated code are left out.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.

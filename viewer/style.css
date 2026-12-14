@@ -5,7 +5,7 @@
   --c-system:light-dark(#06222e,#e6f4f9);--c-container:light-dark(#0b5d7a,#62c6e8);--c-component:light-dark(#2f7d8f,#86d3e0);
   --c-interface:light-dark(#6a4cf0,#b4a3ff);--c-datastore:light-dark(#c2410c,#ff9a62);--c-infra_resource:light-dark(#2f7a45,#8fd6a0);
   --c-external:light-dark(#5b6472,#a5adb8);--c-actor:light-dark(#b8326a,#ff8ab8);
-  --c-folder:light-dark(#8a6d1f,#e3c46a);--c-file:light-dark(#4a6470,#9fbac4);--c-symbol:light-dark(#7a3fa0,#d2a8ff);--w-code:light-dark(#8a6d1f,#e3c46a);--w-rpc:var(--w-calls);--w-iface:var(--w-code);
+  --c-folder:light-dark(#8a6d1f,#e3c46a);--c-file:light-dark(#4a6470,#9fbac4);--c-symbol:light-dark(#7a3fa0,#d2a8ff);--w-code:light-dark(#8a6d1f,#e3c46a);--w-rpc:var(--w-calls);--w-iface:var(--w-code);--w-inherit:light-dark(#0f766e,#5eead4);
   --w-calls:light-dark(#06222e,#cfe6ee);--w-data:var(--c-datastore);--w-deploys:var(--c-infra_resource);--w-derived:var(--c-interface);--w-other:var(--soft)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -106,6 +106,7 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 .wire.other{stroke:var(--w-other)}
 .wire.code{stroke:var(--w-code);stroke-width:1.3}
 .wire.rpc{stroke:var(--w-rpc);stroke-width:1.3}
+.wire.inherit{stroke:var(--w-inherit);stroke-width:1.6}
 .wire.iface{stroke:var(--w-iface);stroke-width:1.2;stroke-dasharray:4 4}
 .wire.agg{stroke-width:2.6}
 .wire.hot{stroke:var(--accent);stroke-width:2.6}

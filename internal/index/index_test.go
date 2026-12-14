@@ -90,7 +90,7 @@ func writeIndex(t *testing.T, file string, idx *scip.Index) {
 
 // TestLoad reads a hand-made index: a direct call, a call through an interface, a gRPC client call that reaches
 // the methods serving it (one implementing the generated server, one on a type that embeds its base), a declaration whose body comes from the facts because the index gives none, and calls
-// into generated code and dependencies, which are dropped.
+// into generated code and dependencies, which are dropped; and a type's supertypes, in the repository or not.
 func TestLoad(t *testing.T) {
 	const (
 		pkg     = "scip-go gomod example.com/web 0.1 `example.com/web`/"
@@ -121,6 +121,8 @@ func TestLoad(t *testing.T) {
 				occ(dep, rng(6, 5, 12), false, nil),
 				occ(helper, rng(11, 5, 11), true, []int32{11, 0, 13, 1}), // helper: lines 12-14
 				occ(late, rng(12, 1, 5), false, nil),
+				occ(pkg+"A#", rng(14, 5, 6), true, []int32{14, 0, 14, 20}),
+				occ(pkg+"Checker#", rng(32, 5, 12), true, []int32{32, 0, 34, 1}),
 				occ(implA, rng(15, 10, 15), true, []int32{15, 0, 15, 40}),
 				occ(late, rng(17, 5, 9), true, nil), // body from the facts: lines 17-19 (name one line below, past an attribute)
 				occ(helper, rng(18, 1, 7), false, nil),
@@ -131,6 +133,10 @@ func TestLoad(t *testing.T) {
 				occ(cartNo, rng(30, 15, 21), true, []int32{30, 0, 30, 60}),
 			}, Symbols: []*scip.SymbolInformation{
 				{Symbol: implA, Relationships: []*scip.Relationship{{Symbol: iface, IsImplementation: true}}},
+				{Symbol: pkg + "A#", Relationships: []*scip.Relationship{
+					{Symbol: pkg + "Checker#", IsImplementation: true},
+					{Symbol: "scip-go gomod std go1.22 io/Writer#", IsImplementation: true},
+				}},
 				{Symbol: srv, Relationships: []*scip.Relationship{{Symbol: srvIf, IsImplementation: true}}},
 			}},
 			{RelativePath: "genproto/x.pb.go", Occurrences: []*scip.Occurrence{
@@ -167,6 +173,11 @@ func TestLoad(t *testing.T) {
 	}
 	if !reflect.DeepEqual(g.Links, want) {
 		t.Errorf("links:\n%+v\nwant:\n%+v", g.Links, want)
+	}
+	checker := at(33)
+	wantSupers := []index.Super{{From: at(15), Label: "io.Writer"}, {From: at(15), To: &checker, Label: "web.Checker"}}
+	if !reflect.DeepEqual(g.Supers, wantSupers) {
+		t.Errorf("supertypes: %+v", g.Supers)
 	}
 
 	snap.Commit = "c2"

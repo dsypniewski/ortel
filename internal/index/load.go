@@ -29,10 +29,18 @@ type Link struct {
 	Label    string // what is called: the callee's name, or Service.Method for rpc
 }
 
+// Super is a type a type of the repository extends or implements, as the index records it.
+type Super struct {
+	From  Loc  // the subtype
+	To    *Loc // the supertype, when it is declared in a hand-written file of the repository
+	Label string
+}
+
 // Graph is what the indexes of one repository say.
 type Graph struct {
 	Manifest *Manifest
 	Links    []Link
+	Supers   []Super
 }
 
 // readMeta opens an index file and returns the version of the tool that wrote it.
@@ -107,6 +115,7 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 	}
 	var refs []ref
 	types := map[string][]def{} // file -> type declarations, for finding gRPC servers
+	var supers [][2]string      // type -> a type it extends or implements
 	var bases []ref             // references to generated gRPC server types, in hand-written files
 
 	for _, u := range m.Units {
@@ -120,6 +129,13 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		for _, d := range idx.Documents {
 			file := path.Join(u.Path, filepath.ToSlash(d.RelativePath))
 			for _, si := range d.Symbols {
+				if strings.HasSuffix(si.Symbol, "#") {
+					for _, r := range si.Relationships {
+						if r.IsImplementation && strings.HasSuffix(r.Symbol, "#") && r.Symbol != si.Symbol {
+							supers = append(supers, [2]string{si.Symbol, r.Symbol})
+						}
+					}
+				}
 				if !callable(si.Symbol) {
 					continue
 				}
@@ -251,6 +267,37 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 			}
 		}
 	}
+	// The class hierarchy: every supertype of a type declared in a hand-written file, drawn when it is declared in
+	// one too and named otherwise.
+	typeAt := map[string]Loc{}
+	for _, ts := range types {
+		for _, t := range ts {
+			if _, dup := typeAt[t.sym]; !dup {
+				typeAt[t.sym] = t.loc
+			}
+		}
+	}
+	seenSuper := map[[2]string]bool{}
+	for _, sp := range supers {
+		from, ok := typeAt[sp[0]]
+		if !ok || seenSuper[sp] {
+			continue
+		}
+		seenSuper[sp] = true
+		s := Super{From: from, Label: typeName(sp[1])}
+		if to, ok := typeAt[sp[1]]; ok && to != from {
+			s.To = &to
+		}
+		g.Supers = append(g.Supers, s)
+	}
+	sort.Slice(g.Supers, func(i, j int) bool {
+		a, b := g.Supers[i], g.Supers[j]
+		if a.From != b.From {
+			return less(a.From, b.From)
+		}
+		return a.Label < b.Label
+	})
+
 	sort.Slice(g.Links, func(i, j int) bool {
 		a, b := g.Links[i], g.Links[j]
 		if a.From != b.From {
@@ -308,6 +355,25 @@ func factSpan(spans [][2]int, l int) (scip.Range, bool) {
 		}
 	}
 	return scip.Range{}, false
+}
+
+// typeName names a type symbol by the types it is nested in and its own name ("AdServiceGrpc.AdServiceImplBase"),
+// with the package first for Go ("http.Handler").
+func typeName(sym string) string {
+	s, err := scip.ParseSymbol(sym)
+	if err != nil {
+		return ""
+	}
+	var parts []string
+	for _, d := range s.Descriptors {
+		switch {
+		case d.Suffix == scip.Descriptor_Type:
+			parts = append(parts, d.Name)
+		case d.Suffix == scip.Descriptor_Namespace && s.Scheme == "scip-go" && len(parts) == 0:
+			parts = []string{path.Base(d.Name)} // Go names a type by its package: http.Handler
+		}
+	}
+	return strings.Join(parts, ".")
 }
 
 // name is a callable symbol's own name ("GetCart").

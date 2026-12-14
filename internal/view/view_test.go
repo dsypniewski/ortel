@@ -265,6 +265,12 @@ func TestIndexLinks(t *testing.T) {
 		return 0
 	}
 	main, env := line("s:src/frontend/main.go#main"), line("s:src/frontend/main.go#mustMapEnv")
+	// Two types in a file of the cart, for the class hierarchy.
+	snap.Files = append(snap.Files, facts.File{Path: "src/cart/src/Store.cs", Facts: &facts.Facts{Lang: "csharp", Symbols: []facts.Symbol{
+		{Kind: "interface", Name: "IStore", Line: 3, End: 5}, {Kind: "class", Name: "RedisStore", Line: 7, End: 10}}}})
+	sub := view.Code{ID: "s:src/cart/src/Store.cs#RedisStore", Path: "src/cart/src/Store.cs", Line: 7, Decl: "class"}
+	sup := view.Code{ID: "s:src/cart/src/Store.cs#IStore", Path: "src/cart/src/Store.cs", Line: 3, Decl: "interface"}
+	subAt, supAt := index.Loc{File: sub.Path, Line: sub.Line}, index.Loc{File: sup.Path, Line: sup.Line}
 	at := func(l int) index.Loc { return index.Loc{File: "src/frontend/main.go", Line: l} }
 	g := &index.Graph{
 		Manifest: &index.Manifest{Units: []index.UnitResult{
@@ -276,6 +282,7 @@ func TestIndexLinks(t *testing.T) {
 			{From: at(main), To: at(env), Kind: "call", Label: "mustMapEnv"},
 			{From: at(env), To: index.Loc{File: "src/frontend/genproto/shop.pb.go", Line: 3}, Kind: "call", Label: "X"},
 		},
+		Supers: []index.Super{{From: subAt, To: &supAt, Label: "Base"}, {From: subAt, Label: "io.Writer"}},
 	}
 	v := view.Build(m, snap, view.Project{Name: "shop"}, "", g)
 	var calls []view.CodeLink
@@ -287,6 +294,20 @@ func TestIndexLinks(t *testing.T) {
 	want := view.CodeLink{From: "s:src/frontend/main.go#main", To: "s:src/frontend/main.go#mustMapEnv", Kind: "call", Labels: []string{"mustMapEnv"}}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {
 		t.Errorf("call links: %+v", calls)
+	}
+	var hier []view.CodeLink
+	for _, l := range v.CodeLinks {
+		if l.Kind == "extends" || l.Kind == "implements" {
+			hier = append(hier, l)
+		}
+	}
+	if len(hier) != 1 || hier[0].From != sub.ID || hier[0].To != sup.ID || hier[0].Kind != "implements" {
+		t.Errorf("hierarchy links: %+v", hier)
+	}
+	for _, c := range v.Code {
+		if c.ID == sub.ID && !reflect.DeepEqual(c.Supers, []string{"Base", "io.Writer"}) {
+			t.Errorf("supertypes of %s: %v", c.ID, c.Supers)
+		}
 	}
 	if v.Index == nil || len(v.Index.Units) != 2 {
 		t.Fatalf("index status: %+v", v.Index)
