@@ -107,6 +107,11 @@ func TestBuild(t *testing.T) {
 	if c := code["s:protos/shop.proto#CartService.AddItem"]; c.Parent != "s:protos/shop.proto#CartService" || c.Name != "AddItem" || c.Decl != "proto-rpc" || c.Element != "shop.cart.api" {
 		t.Errorf("rpc card: %+v", c)
 	}
+	if !slices.ContainsFunc(v3.CodeLinks, func(l view.CodeLink) bool {
+		return l.Kind == "grpc" && l.From == "s:src/frontend/main.go#main" && l.To == "s:protos/shop.proto#CartService"
+	}) {
+		t.Errorf("a gRPC client from facts ends at the service's card: %+v", v3.CodeLinks)
+	}
 	if c := code["f:protos/shop.proto"]; c.Parent != "o:shop" {
 		t.Errorf("a .proto file is one of the other files: %+v", c)
 	}
@@ -372,6 +377,21 @@ func TestIndexLinks(t *testing.T) {
 		if c.ID == "s:src/frontend/main.go#mustMapEnv" && !reflect.DeepEqual(c.Libs, []string{"cloud.google.com/go/profiler"}) {
 			t.Errorf("libraries used: %v", c.Libs)
 		}
+	}
+	// A call over gRPC goes to the rpc card of the service shown in the element exposing it, and the rpc to the
+	// method handling it; the exposes relation stands for that, drawn from the rpc to the method.
+	card := "s:protos/shop.proto#CartService.GetCart"
+	links := map[string]int{}
+	for i, l := range v.CodeLinks {
+		links[l.Kind+" "+l.From+" "+l.To] = i
+	}
+	rpc, okR := links["rpc s:src/frontend/main.go#main "+card]
+	handles, okH := links["handles "+card+" s:src/cart/src/Store.cs#RedisStore.GetCart"]
+	if !okR || !okH {
+		t.Fatalf("gRPC links through the rpc card: %+v", v.CodeLinks)
+	}
+	if exp := v.Relations[len(v.Relations)-1]; !slices.Contains(exp.Links, handles) || slices.Contains(exp.Links, rpc) {
+		t.Errorf("exposes relation links: %v (rpc %d, handles %d)", exp.Links, rpc, handles)
 	}
 	var calls []view.CodeLink
 	for _, l := range v.CodeLinks {

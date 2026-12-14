@@ -87,7 +87,7 @@ type CodeSymbol struct {
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // call, rpc, extends, implements (index); grpc, import (facts)
+	Kind   string   `json:"kind"` // call, rpc, handles, extends, implements (index); grpc, import (facts)
 	Labels []string `json:"labels"`
 	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
 	By     string   `json:"by"`            // index or facts
@@ -523,7 +523,7 @@ func (v *View) servingNodes() map[string][]string {
 	}
 	out := map[string][]string{}
 	for _, l := range v.CodeLinks {
-		if l.Kind != "rpc" || len(l.Labels) == 0 || byID[l.To] == nil {
+		if l.Kind != "rpc" && l.Kind != "handles" || len(l.Labels) == 0 || byID[l.To] == nil || byID[l.To].Decl == "proto-rpc" {
 			continue
 		}
 		svc, _, _ := strings.Cut(l.Labels[0], ".")
@@ -584,6 +584,21 @@ func (v *View) relationLinks(m *model.Map, parent func(string) string) {
 			continue
 		}
 		best, bestDepth := -1, 0
+		if l.Kind == "handles" {
+			// An rpc handled by a method of the service exposing it: the exposes relation stands for it, drawn
+			// from the rpc to the method.
+			for j, r := range m.Relations {
+				if r.Kind == "exposes" && within(fe, r.To) && within(te, r.From) && !within(te, r.To) {
+					if d := depth(r.From) + depth(r.To); d > bestDepth {
+						best, bestDepth = j, d
+					}
+				}
+			}
+			if best >= 0 {
+				v.Relations[best].Links = append(v.Relations[best].Links, i)
+			}
+			continue
+		}
 		for j, r := range m.Relations {
 			if !relationTakes(r.Kind) || within(r.From, r.To) || within(r.To, r.From) {
 				continue
@@ -787,15 +802,21 @@ func (v *View) factLinks(snap *facts.Snapshot, owners map[string]model.Owner, by
 		return best
 	}
 
-	// gRPC: what serves each service (non-generated code only): what the index says serves it, else the type
-	// declared on a line the facts say serves it, else the file.
+	// gRPC: what serves each service (non-generated code only): its card in the element exposing it, else what the
+	// index says serves it, else the type declared on a line the facts say serves it, else the file.
 	servers := map[string][]string{}
+	carded := map[string]bool{}
+	for _, r := range v.symIDs {
+		if r.sym.Kind == "proto-service" && !carded[r.sym.Name] {
+			servers[r.sym.Name], carded[r.sym.Name] = []string{r.id}, true
+		}
+	}
 	for _, f := range snap.Files {
 		if f.Facts == nil || f.Facts.Generated || owners[f.Path].Element == "" {
 			continue
 		}
 		for _, r := range f.Facts.Refs {
-			if r.Kind != "grpc-serves" {
+			if r.Kind != "grpc-serves" || carded[r.Value] {
 				continue
 			}
 			nodes := v.serving[r.Value]

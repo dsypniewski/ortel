@@ -139,20 +139,36 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 		return best
 	}
 	node := func(l index.Loc) string { return nodeOf(l, "func", "method") }
+	// The rpc cards of the gRPC services shown in the elements exposing them, by "Service.Method".
+	rpcCards := map[string]string{}
+	for _, r := range v.symIDs {
+		if r.sym.Kind == "proto-rpc" && rpcCards[r.sym.Name] == "" {
+			rpcCards[r.sym.Name] = r.id
+		}
+	}
 	links := map[string]*CodeLink{}
+	add := func(from, to, kind, label, via string) {
+		k := from + "\x00" + to + "\x00" + kind
+		if c, ok := links[k]; ok {
+			if via == "" {
+				c.Via = "" // called directly as well
+			}
+			return
+		}
+		links[k] = &CodeLink{From: from, To: to, Kind: kind, Labels: []string{label}, Via: via, By: "index"}
+	}
 	for _, l := range g.Links {
 		from, to := node(l.From), node(l.To)
 		if from == "" || to == "" || from == to {
 			continue
 		}
-		k := from + "\x00" + to + "\x00" + l.Kind
-		if c, ok := links[k]; ok {
-			if l.Via == "" {
-				c.Via = "" // called directly as well
-			}
+		if card := rpcCards[l.Label]; l.Kind == "rpc" && card != "" {
+			// A call over gRPC goes to the rpc in the service's contract, and the rpc to the method handling it.
+			add(from, card, "rpc", l.Label, l.Via)
+			add(card, to, "handles", l.Label, "")
 			continue
 		}
-		links[k] = &CodeLink{From: from, To: to, Kind: l.Kind, Labels: []string{l.Label}, Via: l.Via, By: "index"}
+		add(from, to, l.Kind, l.Label, l.Via)
 	}
 	// The class hierarchy: an extends or implements link where both types are nodes, and every supertype's name
 	// on the subtype, so the ones declared elsewhere (libraries, generated code) can be listed.

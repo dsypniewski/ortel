@@ -67,6 +67,9 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
 - **UI-25** *(done, user)* A relation is drawn once, between the cards on screen that hold the two ends of its
   code. Its code links are not drawn again. No container-level arrow repeats a code-level one (CA-12).
 - **UI-26** *(done)* Import arrows join files. Call, gRPC and hierarchy arrows join declarations.
+- **UI-52** *(done, user)* A gRPC call is drawn from the caller to the rpc card, then from the rpc card to the
+  method handling it ("handled by"). An rpc's page lists who calls it and what handles it; a handler's page lists
+  the rpcs it handles.
 - **UI-27** *(done)* Clicking an arrow lists what it stands for.
 
 ## Highlighting

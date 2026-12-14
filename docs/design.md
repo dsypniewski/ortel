@@ -681,7 +681,10 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   services (`rpc` links): the client side is a method of a generated stub type (XClient, XStub, XBlockingStub,
   XFutureStub), the server side a method that implements the generated base's method, or a method of a type that names
   the generated base inside its declaration (Go embeds UnimplementedXServer, Java extends XImplBase) with the rpc's
-  name, which is how those languages bind it. Only services the .proto files declare count. The class hierarchy comes
+  name, which is how those languages bind it. Only services the .proto files declare count. When the rpc has a card
+  in the element exposing its service, the view splits the link there: `rpc` from the caller to the rpc card and
+  `handles` from the rpc card to the handler; the calling relation stands for the first and the `exposes` relation
+  for the second, drawn from the rpc to the handler, so the contract sits between the two services. The class hierarchy comes
   from the same indexes: each type's implementation relationships become `extends` or `implements` links when both
   types are drawn, and the type's `supers` list names every supertype, including those in libraries and generated
   code. Services that load their protos at run time (Node's @grpc/proto-loader) are followed through the handlers

@@ -19,6 +19,11 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   to the method that serves that rpc. Only services declared in the repository's `.proto` files count. Node servers
   that load their protos at run time are followed through the handler each rpc is bound to in
   `server.addService(X.service, {rpc: handler})`: the facts record the binding, and the index resolves the handler.
+- **CA-32** *(done, user)* When the rpc has a card (its service is shown in the element exposing it, CA-31), a gRPC
+  call goes through it: an `rpc` link from the calling method to the rpc card, and a `handles` link from the rpc
+  card to the method handling it. The calling relation stands for the first, the `exposes` relation for the
+  second, drawn from the rpc to the method ("handled by"). A gRPC client found only in the facts ends at the
+  service's card. Services with no card keep method-to-method `rpc` links.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

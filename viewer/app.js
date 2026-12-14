@@ -106,7 +106,7 @@
       return id;
     }
     function wireType(it) {
-      if (it.codeLink) return it.r.kind === 'rpc' ? 'rpc' : isHier(it.r) ? 'inherit' : it.r.via ? 'iface' : 'code';
+      if (it.codeLink) return it.r.kind === 'rpc' || it.r.kind === 'handles' ? 'rpc' : isHier(it.r) ? 'inherit' : it.r.via ? 'iface' : 'code';
       const k = it.r.kind;
       if (k === 'calls' || k === 'publishes' || k === 'subscribes') return 'calls';
       if (k === 'reads' || k === 'writes') return 'data';
@@ -151,7 +151,7 @@
       return [...agg.values()].map((w, i) => ({ ...w, id: 'w' + i, label: wireLabel(w) }));
     }
     function verb(it) {
-      if (it.codeLink) return isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC client of ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
+      if (it.codeLink) return isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC client of ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'handles' ? 'handled by' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
       const p = it.r.protocol;
       return p ? `${it.r.kind} · ${p.length <= 5 ? p.toUpperCase().replace('GRPC', 'gRPC') : p}` : it.r.kind;
     }
@@ -161,6 +161,8 @@
         // A call drawn straight between two declaration cards needs no words: the arrow says it all.
         if (it.codeLink && it.r.kind === 'call' && it.r.from === w.a && it.r.to === w.b) return '';
         if (it.codeLink && it.r.kind === 'rpc' && it.r.from === w.a && it.r.to === w.b) return 'gRPC';
+        // An rpc drawn straight to the method handling it.
+        if (it.links?.every((l) => l.kind === 'handles')) return it.links.length === 1 && it.links[0].from === w.a && it.links[0].to === w.b ? 'handled by' : 'handled by: ' + [...new Set(it.links.map((l) => l.labels[0].split('.').pop()))].join(', ');
         // A relation drawn between code cards names the calls behind it.
         if (it.links && (byId.get(w.a).code || byId.get(w.b).code)) {
           const ls = [...new Set(it.links.flatMap((l) => l.labels))];
@@ -171,7 +173,7 @@
         return from + verb(it) + into;
       }
       const counts = new Map();
-      for (const it of w.items) { const v = it.codeLink ? (isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
+      for (const it of w.items) { const v = it.codeLink ? (isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'handles' ? 'handled by' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
       return [...counts].map(([v, n]) => `${n} ${v}`).join(', ');
     }
 
@@ -619,6 +621,10 @@
       const item = (id, l, said) => { const x = byId.get(id); return `<li>${roleIcon(x?.role)}${elLink(id)} <span class="rk">${esc(declName(x?.decl))}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span>${said && x?.text ? '<br>' + esc(x.text) : ''}</li>`; };
       h += section(`Calls (${outs.length})`, outs.length ? `<ul class="rl">${outs.map((l) => item(l.to, l)).join('')}</ul>` : '');
       h += section(`Called by (${ins.length})`, ins.length ? `<ul class="rl">${ins.map((l) => item(l.from, l)).join('')}</ul>` : '');
+      // An rpc and the methods handling it, both ways.
+      const handledBy = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.from === e.id), handles = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.to === e.id);
+      h += section('Handled by', handledBy.length ? `<ul class="rl">${handledBy.map((l) => item(l.to)).join('')}</ul>` : '');
+      h += section('Handles', handles.length ? `<ul class="rl">${handles.map((l) => item(l.from)).join('')}</ul>` : '');
       // The class hierarchy: what this type builds on (linked when it is in the repository) and what builds on it.
       const ups = (D.codeLinks || []).filter((l) => isHier(l) && l.from === e.id && linkShown(l));
       const downs = (D.codeLinks || []).filter((l) => isHier(l) && l.to === e.id && linkShown(l));
@@ -714,7 +720,7 @@
       let h = `<div class="crumb"></div><h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
       h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click the + before its name to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
-      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('code', 'calls, imports and gRPC clients found in the code, where the map has no relation for them') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + keyLine('inherit', 'extends or implements: a class or type and the one it builds on') + '</ul>';
+      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('code', 'calls, imports and gRPC clients found in the code, where the map has no relation for them') + keyLine('rpc', 'calls over gRPC: from a declaration to the rpc it calls, and from the rpc to the method that handles it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + keyLine('inherit', 'extends or implements: a class or type and the one it builds on') + '</ul>';
       h += '<ul class="key">' + Object.keys(ROLES).map((r) => `<li>${roleIcon(r)}${esc(ROLES[r][0])}</li>`).join('') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
       h += section('Calls between declarations', indexStatus());
