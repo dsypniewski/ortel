@@ -32,9 +32,9 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 #tools button:hover,#zoom button:hover{border-color:var(--ink)}
 
 #main{flex:1;display:flex;min-height:0;position:relative}
-#canvas{flex:1;position:relative;overflow:hidden;cursor:grab;touch-action:none;
+#canvas{flex:1;position:relative;overflow:hidden;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
   background-color:var(--bg);background-image:radial-gradient(var(--grid) 1.2px,transparent 1.2px);background-size:22px 22px}
-#canvas.drag{cursor:grabbing}
+#canvas.drag,#canvas.drag .node{cursor:grabbing}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 #wires{position:absolute;left:0;top:0;overflow:visible}
 #nodes{position:absolute;left:0;top:0}

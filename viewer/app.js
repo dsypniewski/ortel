@@ -320,10 +320,16 @@
     const canvas = $('#canvas'), world = $('#world');
     const view = store.get('view:' + scope, null) || { x: 0, y: 0, k: 1 };
     let fitted = !!store.get('view:' + scope, null);
+    // Moves are drawn once per frame and saved once things settle, so panning stays smooth.
+    let frame = 0, saveTimer = 0;
     function apply() {
-      world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
-      $('#z-val').textContent = Math.round(view.k * 100) + '%';
-      store.set('view:' + scope, view);
+      if (!frame) frame = requestAnimationFrame(() => {
+        frame = 0;
+        world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
+        $('#z-val').textContent = Math.round(view.k * 100) + '%';
+      });
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => store.set('view:' + scope, view), 300);
     }
     function zoomAt(k, cx, cy) {
       k = Math.min(2.5, Math.max(0.15, k));
@@ -361,22 +367,29 @@
       view.y = r.height / 2 - (b.y + Math.min(b.h, 200) / 2) * view.k;
       apply();
     }
+    // Panning: press anywhere (cards included) and drag. Nothing is captured until the pointer has moved a few
+    // pixels, so a plain click still reaches the card or button under it; a click that ends a drag is swallowed.
     const pts = new Map();
-    let dragged = false, pinch = null;
+    let dragged = false, pinch = null, start = null;
     canvas.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('button, a, input, #zoom')) return;
-      canvas.setPointerCapture(ev.pointerId);
-      pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       dragged = false;
-      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k }; }
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      if (ev.target.closest('input, #zoom')) return;
+      pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pts.size === 1) start = { x: ev.clientX, y: ev.clientY };
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: view.k }; dragged = true; }
     });
     canvas.addEventListener('pointermove', (ev) => {
       const p = pts.get(ev.pointerId);
       if (!p) return;
+      if (!dragged) {
+        if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+        dragged = true;
+        canvas.classList.add('drag');
+        try { canvas.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
+        window.getSelection()?.removeAllRanges();
+      }
       const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
-      if (Math.abs(dx) + Math.abs(dy) > 3) dragged = true;
-      if (!dragged) return;
-      canvas.classList.add('drag');
       pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (pts.size === 2 && pinch) {
         const [a, b] = [...pts.values()];
@@ -386,9 +399,18 @@
         view.x += dx; view.y += dy; apply();
       }
     });
-    const up = (ev) => { pts.delete(ev.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) canvas.classList.remove('drag'); };
+    const up = (ev) => {
+      pts.delete(ev.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (!pts.size) canvas.classList.remove('drag');
+      if (canvas.hasPointerCapture?.(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
+    };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('lostpointercapture', up);
+    // Swallow the click that ends a drag, before any card or button sees it.
+    canvas.addEventListener("click", (ev) => { if (dragged) { ev.stopImmediatePropagation(); ev.preventDefault(); dragged = false; } }, true);
+    canvas.addEventListener('dragstart', (ev) => ev.preventDefault());
     canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
       const r = canvas.getBoundingClientRect();
@@ -558,7 +580,6 @@
     // ---- Events --------------------------------------------------------------------------------------------------
     const nodes = $('#nodes');
     nodes.addEventListener('click', (ev) => {
-      if (dragged) return;
       const n = ev.target.closest('.node');
       if (!n) return;
       const id = n.dataset.id;
@@ -579,7 +600,6 @@
     });
     nodes.addEventListener('pointerleave', () => { if (hover) { hover = ''; highlight(); } });
     $('#wires').addEventListener('click', (ev) => {
-      if (dragged) return;
       const g = ev.target.closest('[data-w]');
       if (!g) return;
       edgeSel = Number(g.dataset.w);
@@ -589,7 +609,7 @@
       showPanel();
     });
     canvas.addEventListener('click', (ev) => {
-      if (dragged || ev.target.closest('.node, [data-w], #zoom')) return;
+      if (ev.target.closest('.node, [data-w], #zoom')) return;
       if (sel || edgeSel >= 0) select('', false);
     });
     $('#pbody').addEventListener('click', (ev) => {
@@ -609,7 +629,7 @@
     const dirLabel = () => { $('#b-dir').textContent = dir === 'RIGHT' ? 'Left to right' : 'Top to bottom'; };
     $('#b-dir').addEventListener('click', async () => { dir = dir === 'RIGHT' ? 'DOWN' : 'RIGHT'; store.set('dir', dir); dirLabel(); await layout(); fit(); });
     $('#b-all').addEventListener('click', async () => { open = new Set(D.elements.filter((e) => mapKids(e.id).length).map((e) => e.id)); await layout(); fit(); });
-    $('#b-none').addEventListener('click', async () => { open = new Set(systems); await layout(); fit(); });
+    $('#b-none').addEventListener('click', async () => { open = new Set(); await layout(); fit(); });
     document.addEventListener('keydown', (ev) => {
       if (ev.target.closest('input')) return;
       if (ev.key === 'Escape') select('', false);
