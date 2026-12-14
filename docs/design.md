@@ -633,8 +633,8 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   hidden. Clicking a card opens its page: summary, details, the agent's description, relations both ways with
   evidence linked to the lines on the web host and the code behind them, children, facts, owned patterns and files; a file's page lists its declarations,
   each linked to its line. Clicking an arrow lists what it stands for. Search covers element names, ids, summaries
-  and file paths. Declarations with a special role carry an icon: where the program starts (main), what runs when
-  a package loads (Go's init, and Python's `if __name__ == "__main__":` block), constructors (Python's __init__,
+  and file paths. Declarations with a special role carry an icon: where the program starts (main, and Python's
+  `if __name__ == "__main__":` block), what runs when a package loads (Go's init), constructors (Python's __init__,
   Java, C# and JavaScript constructors) and tests (`view.Role`).
 - The code extractors (go@7, js@6, ts@6, python@6, java@6, csharp@6) record each declaration with its first and
   last line (JavaScript's end where their braces close, and its class methods are declarations too; Java and C#

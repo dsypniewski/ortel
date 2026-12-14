@@ -404,7 +404,8 @@
             "class",
             "interface",
             "func",
-            "method"
+            "method",
+            "module"
           ]
         },
         "line": {

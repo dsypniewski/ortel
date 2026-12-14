@@ -85,5 +85,7 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-27** *(open)* Files that aren't code (Terraform, Kubernetes, workflows, protos, skaffold) have no
   declarations, so relations between infrastructure, and the interface end of `exposes`, stop at the file or the
   element. Making their blocks declarations is the proposed next step.
+- **CA-29** *(open)* An import that sits between two top-level statements counts as a use by the file's top-level
+  code card, so that card may list a library only its functions use.
 - **CA-28** *(open)* A JavaScript top-level card has no entry icon, because a file can't tell whether
   `package.json` starts it. Python's `__main__` block does.

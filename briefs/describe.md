@@ -1,12 +1,12 @@
 ---
-brief: describe@1
+brief: describe@2
 ---
 
 # Brief: describe what the code does
 
 You are writing the descriptions a developer reads when they open a box in an Ortel map: for each element, what
 it does and what it is responsible for; for each file, what it is for; for each declaration (type, class,
-interface, function, method), what it does. People use these to find their way around a system they don't know,
+interface, function, method, constructor, or a file's top-level code), what it does. People use these to find their way around a system they don't know,
 so every text must be accurate, specific to this code, and quick to read.
 
 ## Your inputs (paths in `job.json`, relative to the workspace)
@@ -17,6 +17,9 @@ so every text must be accurate, specific to this code, and quick to read.
   - `files`: path to `{ "blob", "text", "symbols" }`. Keep `blob` as it is. `symbols` maps each declaration's key
     to its text. A key is the declaration's name as the code spells it (`Type.method` for a method, as in
     `checkoutService.PlaceOrder`), with `@line` added when an earlier declaration in the file has the same name.
+    A constructor's key is `Type.Type` (Java, C#) or `Class.constructor` (JavaScript). Two keys aren't names in the
+    code: `(top level)` is the code that runs when the file loads, outside every function and class, and
+    `__main__` is Python's `if __name__ == "__main__":` block.
 - `inputs.map`: the project's map. Each element has a `name`, `summary`, `details` and the `paths` it owns, and
   relations to other elements. Use it for context; your element texts go further than its summaries.
 - `inputs.source`: the repository checked out at the map's commit. Read the files there. Don't edit them.
@@ -46,8 +49,10 @@ of view of its element. For configuration, manifests, templates, docs and build 
 show and what uses them. For tests, say what they test.
 
 **Declarations** (up to 300 characters, usually one sentence): what it does or represents, its inputs and result
-when they matter, and any side effect (writes to a store, calls another service, starts a server). For a type,
-what it represents or holds. For an obvious one (a getter, a constructor), a short phrase is enough.
+when they matter, and any side effect (writes to a store, calls another service, starts a server). For a type, what
+it represents or holds. For an obvious one (a getter, a constructor), a short phrase is enough. For `(top level)`
+and `__main__`, say what that code sets up or does when the file loads or runs as a script (settings read, logging,
+profiling or tracing started, clients and connections built, the server started), in up to 300 characters.
 
 Style:
 
