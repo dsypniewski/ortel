@@ -587,7 +587,7 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   GitHub and GitLab, and arrows derived from facts alone (gRPC clients matched to the elements that serve the
   service; Go imports resolved through go.mod, relative JS imports and Python imports resolved to files). It is the
   first form of the query layer of section 7; it is built on demand and never stored.
-- The viewer (`viewer/`) draws the map on a canvas you pan and zoom. Cards open in place, and below the map's own
+- The viewer (`viewer/`) draws the map on a canvas you pan and zoom. Cards open in place (the + or − before a card's name), and below the map's own
   levels each card opens into its code, with no folder boxes: its source files (program code, API definitions and
   infrastructure definitions) sit straight inside it, each named by its path below the element's folder, and open
   into the declarations they hold (types, classes, functions, methods, with their lines; methods sit inside their

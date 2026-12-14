@@ -56,7 +56,7 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 .node:hover{border-color:var(--k)}
 .node.group{background:var(--group);box-shadow:none;border-style:solid;border-width:1.5px;border-top-width:4px;overflow:visible;cursor:default}
 /* Every card's header is a band in its kind colour, open or folded; a click anywhere on it opens or closes the card. */
-.node>.head{margin:calc(-1 * var(--pt)) calc(-1 * var(--px)) 8px;padding:var(--pt) var(--px) 8px;cursor:pointer;
+.node>.head{margin:calc(-1 * var(--pt)) calc(-1 * var(--px)) 8px;padding:var(--pt) var(--px) 8px;
   background:color-mix(in srgb,var(--k) 18%,var(--card));border-bottom:1.5px solid color-mix(in srgb,var(--k) 55%,transparent);
   border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0}
 .node:not(.group)>.head:last-child{margin-bottom:calc(-1 * var(--pb));padding-bottom:var(--pb);border-bottom:0;border-radius:inherit}
@@ -74,7 +74,11 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 .k-actor .hd{justify-content:center}
 .kd{color:var(--k);font-weight:600;flex:none}
 .tech{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.node>.head[role=button]:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.nm{display:flex;align-items:center;gap:7px}
+.nm>.nt{min-width:0}
+.fold{flex:none;display:inline-grid;place-items:center;width:20px;height:20px;padding:0;border:1px solid color-mix(in srgb,var(--k) 55%,var(--line));border-radius:5px;background:var(--card);color:var(--ink);font:600 15px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
+.fold:hover{border-color:var(--ink);background:color-mix(in srgb,var(--k) 12%,var(--card))}
+.fold:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 .nm{font-weight:650;font-size:16px;line-height:1.25;margin:3px 0 2px}
 .group>.head>.nm{font-size:17px}
 .k-system.group>.head>.nm{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:500;font-size:24px}

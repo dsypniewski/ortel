@@ -144,8 +144,8 @@
     function symbolCard(e, group) {
       const cs = visKids(e.id);
       const lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
-      let h = `<div class="head"${headAttrs(e, cs, group)}><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
-      h += `</div><div class="nm">${esc(e.name)}</div></div>`;
+      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
+      h += `</div><div class="nm">${fold(e, cs, group)}<span class="nt">${esc(e.name)}</span></div></div>`;
       if (!group) {
         const ft = [];
         if (callsOut.get(e.id)) ft.push(`calls ${callsOut.get(e.id)}`);
@@ -158,10 +158,10 @@
     function codeCard(e, group) {
       if (e.kind === 'symbol') return symbolCard(e, group);
       const cs = visKids(e.id);
-      let h = `<div class="head"${headAttrs(e, cs, group)}><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}${e.test ? '<span class="tech">test</span>' : ''}`;
+      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}${e.test ? '<span class="tech">test</span>' : ''}`;
       // A file is named by its path below its element's folder: the folder part is shown quietly before the name.
       const cut = e.kind === 'file' ? e.name.lastIndexOf('/') + 1 : 0;
-      h += `</div><div class="nm">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</div></div>`;
+      h += `</div><div class="nm">${fold(e, cs, group)}<span class="nt">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</span></div></div>`;
       if (e.kind === 'folder' && !group) {
         const ins = cs.slice(0, 4).map((c) => `<span class="in">${esc(name(c).split('/').pop())}</span>`);
         if (cs.length > 4) ins.push(`<span class="in">+${cs.length - 4}</span>`);
@@ -178,8 +178,8 @@
       if (e.code) return codeCard(e, group);
       const cs = visKids(id);
       const tech = (e.tech || []).slice(0, 4).join(' · ');
-      let h = `<div class="head"${headAttrs(e, cs, group)}><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
-      h += `</div><div class="nm">${esc(e.name)}</div></div><p class="sm">${esc(e.summary)}</p>`;
+      let h = `<div class="head"><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
+      h += `</div><div class="nm">${fold(e, cs, group)}<span class="nt">${esc(e.name)}</span></div></div><p class="sm">${esc(e.summary)}</p>`;
       if (!group) {
         const ft = [];
         if (e.filesTotal) ft.push(`<span>${e.filesTotal} ${e.filesTotal === 1 ? 'file' : 'files'}</span>`);
@@ -653,7 +653,7 @@
       const n = (k) => D.elements.filter((e) => e.kind === k).length;
       const unplaced = (D.files || []).filter((f) => !f.owner).length;
       let h = `<div class="crumb"></div><h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
-      h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click its header to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
+      h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click the + before its name to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
       h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
@@ -694,8 +694,8 @@
       const want = sel ? '#' + sel : '';
       if (location.hash !== want) history.replaceState(null, '', want || location.pathname + location.search);
     }
-    // A header that opens and closes its card works as a button for the keyboard and screen readers too.
-    const headAttrs = (e, cs, group) => cs.length ? ` role="button" tabindex="0" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name || e.id)}"` : '';
+    // The +/− before a card's name opens and closes it; cards with nothing inside have none.
+    const fold = (e, cs, group) => cs.length ? `<button type="button" class="fold" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name || e.id)}" title="${group ? 'Close' : 'Open'}">${group ? '−' : '+'}</button>` : '';
     function toggle(id) {
       if (open.has(id)) { open.delete(id); for (const d of D.elements) if (isAncestor(id, d.id)) open.delete(d.id); }
       else open.add(id);
@@ -708,17 +708,9 @@
       const n = ev.target.closest('.node');
       if (!n) return;
       const id = n.dataset.id;
-      // A click anywhere on the header of a card that has something inside opens or closes it, and shows its page.
-      if (ev.target.closest('.head') && visKids(id).length) { if (sel !== id) select(id, false); toggle(id); return; }
+      if (ev.target.closest('.fold')) { toggle(id); return; }
       if (n.classList.contains('group') && !ev.target.closest('.head, .sm')) { select('', false); return; }
       select(id === sel ? '' : id, false);
-    });
-    nodes.addEventListener('keydown', (ev) => {
-      if ((ev.key !== 'Enter' && ev.key !== ' ') || !ev.target.matches('.head[role=button]')) return;
-      ev.preventDefault();
-      const id = ev.target.closest('.node').dataset.id;
-      if (sel !== id) select(id, false);
-      toggle(id);
     });
     nodes.addEventListener('pointerover', (ev) => {
       const n = ev.target.closest('.node:not(.group)');
