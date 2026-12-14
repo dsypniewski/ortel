@@ -134,9 +134,9 @@
     function symbolCard(e, group) {
       const cs = visKids(e.id);
       const lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
-      let h = `<div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
+      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
       if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
-      h += `</div><div class="nm">${esc(e.name)}</div>`;
+      h += `</div><div class="nm">${esc(e.name)}</div></div>`;
       if (!group) {
         const ft = [];
         if (callsOut.get(e.id)) ft.push(`calls ${callsOut.get(e.id)}`);
@@ -149,17 +149,17 @@
     function codeCard(e, group) {
       if (e.kind === 'symbol') return symbolCard(e, group);
       const cs = visKids(e.id);
-      let h = `<div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}`;
+      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}`;
       if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
       // A file is named by its path below its element's folder: the folder part is shown quietly before the name.
       const cut = e.kind === 'file' ? e.name.lastIndexOf('/') + 1 : 0;
-      h += `</div><div class="nm">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</div>`;
+      h += `</div><div class="nm">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</div></div>`;
       if (e.kind === 'folder' && !group) {
         const ins = cs.slice(0, 4).map((c) => `<span class="in">${esc(name(c).split('/').pop())}</span>`);
         if (cs.length > 4) ins.push(`<span class="in">+${cs.length - 4}</span>`);
         h += `<div class="ft"><span>${e.files} ${e.files === 1 ? 'file' : 'files'}</span>${ins.join('')}</div>`;
       }
-      if (e.kind === 'file' && e.symbols?.length) {
+      if (e.kind === 'file' && e.symbols?.length && !(group && cs.length)) {
         h += '<ul class="syms">' + e.symbols.slice(0, SYM_SHOWN).map((x) => `<li><span class="sk">${esc(x.kind)}</span> ${esc(x.name)}</li>`).join('') + '</ul>';
         if (e.symbols.length > SYM_SHOWN) h += `<div class="ft">+${e.symbols.length - SYM_SHOWN} more</div>`;
       }
@@ -170,9 +170,9 @@
       if (e.code) return codeCard(e, group);
       const cs = visKids(id);
       const tech = (e.tech || []).slice(0, 4).join(' · ');
-      let h = `<div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
+      let h = `<div class="head"><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
       if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
-      h += `</div><div class="nm">${esc(e.name)}</div><p class="sm">${esc(e.summary)}</p>`;
+      h += `</div><div class="nm">${esc(e.name)}</div><p class="sm">${esc(e.summary)}</p></div>`;
       if (!group) {
         const ft = [];
         if (e.filesTotal) ft.push(`<span>${e.filesTotal} ${e.filesTotal === 1 ? 'file' : 'files'}</span>`);
@@ -686,9 +686,9 @@
       if (!n) return;
       const id = n.dataset.id;
       if (ev.target.closest('.tw')) { toggle(id); return; }
-      // A click on the header of a card that has something inside opens or closes it, and shows its page.
-      if (ev.target.closest('.hd, .nm') && visKids(id).length) { if (sel !== id) select(id, false); toggle(id); return; }
-      if (n.classList.contains('group') && !ev.target.closest('.sm')) { select('', false); return; }
+      // A click anywhere on the header of a card that has something inside opens or closes it, and shows its page.
+      if (ev.target.closest('.head') && visKids(id).length) { if (sel !== id) select(id, false); toggle(id); return; }
+      if (n.classList.contains('group') && !ev.target.closest('.head')) { select('', false); return; }
       select(id === sel ? '' : id, false);
     });
     nodes.addEventListener('pointerover', (ev) => {
