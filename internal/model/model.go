@@ -40,7 +40,7 @@ var parentKinds = map[string][]string{
 	System:        nil,
 	Container:     {System},
 	Component:     {Container, Component},
-	Interface:     {System, Container, Component},
+	Interface:     {System, Container, Component, Interface},
 	Datastore:     {System, Container},
 	InfraResource: {System, InfraResource},
 	External:      nil,

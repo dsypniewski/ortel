@@ -76,6 +76,7 @@ func goodMap(commit, tree string) *Proposal {
 				{Path: "kubernetes/frontend.yaml", Fact: "env-set:CART_SERVICE_ADDR=cart:7070"}}},
 			{From: "shop.k8s", To: "shop.frontend", Kind: "deploys", Evidence: []Evidence{{Path: "kubernetes/frontend.yaml", Fact: "image:frontend"}}},
 			{From: "shopper", To: "shop.frontend", Kind: "uses", Inferred: true},
+			{From: "shop.cart", To: "shop.cart.api", Kind: "exposes", Evidence: []Evidence{{Path: "src/cart/src/CartService.cs", Fact: "grpc-serves:CartService"}}},
 		},
 	}}
 }
@@ -146,6 +147,10 @@ func TestCheckFindsMistakes(t *testing.T) {
 		{"duplicate relation", func(p *Proposal) { p.Relations = append(p.Relations, p.Relations[1]) }, "listed twice"},
 		{"wrong commit", func(p *Proposal) { p.Repos[0].Commit = strings.Repeat("a", 40) }, "but the facts are for"},
 		{"two repos", func(p *Proposal) { p.Repos = append(p.Repos, p.Repos[0]) }, "exactly one repository"},
+		{"interface nobody exposes", func(p *Proposal) { p.Relations = p.Relations[:3] }, "an interface nothing exposes"},
+		{"unused datastore", func(p *Proposal) {
+			p.Elements = append(p.Elements, Element{ID: "shop.redis", Kind: Datastore, Parent: "shop", Name: "Redis", Summary: "r", Evidence: []Evidence{{Path: "README.md"}}})
+		}, "a datastore nothing reads"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -206,5 +211,15 @@ func TestPermanentIDs(t *testing.T) {
 	kind.Retire = []Retirement{{ID: "shop.ads", Reason: "x"}}
 	if got := messages(Check(kind, reg2, snap, nil)); !strings.Contains(got, "can't become a component") && !strings.Contains(got, "was retired") {
 		t.Errorf("kind change not caught:\n%s", got)
+	}
+}
+
+func TestInterfaceMayGroupInterfaces(t *testing.T) {
+	snap := shopSnapshot(t)
+	p := goodMap(snap.Commit, snap.Tree)
+	p.Elements = append(p.Elements, Element{ID: "shop.cart.api.v2", Kind: Interface, Parent: "shop.cart.api", Name: "v2", Summary: "v", Evidence: []Evidence{{Path: "README.md"}}})
+	p.Relations = append(p.Relations, Relation{From: "shop.cart", To: "shop.cart.api.v2", Kind: "exposes", Inferred: true})
+	if issues := Check(p, &Registry{}, snap, nil); len(issues) > 0 {
+		t.Errorf("issues:\n%s", messages(issues))
 	}
 }

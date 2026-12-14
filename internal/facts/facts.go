@@ -51,6 +51,7 @@ var (
 		"proto-service", "proto-rpc", "proto-message", "proto-enum",
 		"tf-resource", "tf-data", "tf-module", "tf-provider", "tf-variable", "tf-output",
 		"k8s-object", // Name is "Kind/name"
+		"k8s-patch",  // a kustomize patch changes this object: "Kind/name"
 		"docker-stage",
 		"workflow-job",
 		"build-artifact", // skaffold: Name is the image, Detail the build context

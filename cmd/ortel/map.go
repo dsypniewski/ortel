@@ -23,7 +23,7 @@ import (
 const mapUsage = `Usage: ortel map COMMAND [flags]
 
   prepare [PROJECT]   plan a map job for an agent: brief, facts digest and source checkout under .cache/jobs/
-  check FILE          check a map proposal against the rules and the facts, without changing anything
+  check FILE          check a map proposal against the rules and the facts, without changing anything ("-": stdin)
   apply FILE          check a proposal and, if it passes, write it as the project's map (data/model/)
   show [PROJECT]      print the project's map as a tree
 
@@ -133,6 +133,19 @@ func cmdMapCheck(args []string, tool semver.Version, out io.Writer, apply bool) 
 		return fmt.Errorf("expected one proposal file, got %d", fs.NArg())
 	}
 	file := fs.Arg(0)
+	if file == "-" {
+		// Read the proposal from standard input, for quick what-if checks.
+		tmp, err := os.CreateTemp("", "ortel-proposal-*.json")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(tmp.Name())
+		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+			return err
+		}
+		tmp.Close()
+		file = tmp.Name()
+	}
 	w, err := openWorkspace(*wsFlag)
 	if err != nil {
 		return err

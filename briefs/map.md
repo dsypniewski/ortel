@@ -1,5 +1,5 @@
 ---
-brief: map@1
+brief: map@2
 ---
 
 # Brief: map a repository
@@ -28,7 +28,8 @@ own developers would recognise. Other tools build on it, so it must also pass `o
    in `details`.
 3. Place every file: give each element the folders and files it owns (see "Owning files").
 4. Add relations, each with evidence.
-5. Write the output file (`output` in job.json) and run `ortel map check OUTPUT`. Fix every error and rerun until it
+5. Write the output file (`output` in job.json) and run `ortel map check OUTPUT` (`ortel map check -` reads a
+   proposal from standard input, handy for trying a variant without overwriting the file). Fix every error and rerun until it
    passes. Read the warnings and fix those that point at a real mistake.
 6. Run `ortel map apply OUTPUT`, then `ortel map show` and look at the result as a newcomer would. If something is
    confusing, fix the proposal and apply again (ids stay the same, so this is safe).
@@ -42,7 +43,7 @@ Don't guess when you can read. Don't invent elements or relations the repository
 | `system` | The whole thing the repository builds. Usually one. | none |
 | `container` | Something that runs or deploys on its own: a service, a web app, a worker, a CLI, a job. One per build unit that runs (Go binary, Python app, Node package with a start script, .NET or Gradle project), unless two units are clearly one thing. | system |
 | `component` | A meaningful part inside a container that a reader would want to open separately: a storage layer with several backends, an adapter set, a domain area. Only when it helps: a 5-file service needs none. | container, component |
-| `interface` | A contract others use: a gRPC service from a .proto, an HTTP API, a topic. Put it under the element that implements it. | container, component, system |
+| `interface` | A contract others use: a gRPC service from a .proto, an HTTP API, a topic. Put it under the element that implements it. An interface may also group other interfaces (a public API made of several services). | container, component, system, interface |
 | `datastore` | A database, cache or bucket the system uses: Redis, Postgres, Spanner, AlloyDB… Under the system when it is shared or deployed with it, under a container when only that container has it. | system, container |
 | `infra_resource` | Deployment and infrastructure: Kubernetes manifests, Helm charts, kustomize overlays, Terraform, CI pipelines. Group them the way an operator would think of them (for example "Kubernetes manifests", "Helm chart", "Terraform for GKE"). | system, infra_resource |
 | `external` | Something outside the repository that the system talks to: a cloud API, a SaaS, an LLM provider. It owns no files. | none |
@@ -71,9 +72,11 @@ A file goes to the most specific match: a file beats a glob, a glob beats a fold
 one of the same kind. So a container can own `"src/cart/"` while its component owns `"src/cart/store/"`. Catch-alls
 (`"/"`, `"**"`) aren't allowed.
 
-Typical placement: each service folder to its container; generated code with the code it serves; the proto files
-to the interface elements they define (a copy of a proto inside a service folder stays with that service); deployment
-files to infra elements; docs, top-level files and repository tooling (`.github/`, editor config, licence) to the
+Typical placement: each service folder to its container; generated code with the code it serves; a proto file that
+defines one service to that service's interface element; a shared contract file or folder that defines many
+services (one `demo.proto` for the whole system) to the system element, or to a system-level interface that groups
+the per-service interfaces; a copy of a proto inside a service folder stays with that service; deployment files to
+infra elements; docs, top-level files and repository tooling (`.github/`, editor config, licence) to the
 system element, unless a better owner exists. Files of tests go with what they test.
 
 ## Evidence
@@ -99,9 +102,15 @@ useful.
 - Service calls: draw them between containers (`calls`), not to the interface. The best evidence is a
   `grpc-calls` fact in the caller plus, for the address, the `env-set` in the deployment manifest.
 - A container `exposes` the interfaces it serves (evidence: `grpc-serves`).
-- Datastores: `reads`/`writes` (or `calls` with the datastore's protocol) from the container that uses it.
-- Deployment: an infra element `deploys` the containers it deploys (evidence: the manifest's `image:` or
-  `k8s-object:` facts).
+- Datastores: `reads`/`writes` (or `calls` with the datastore's protocol) from the container that uses it, or from
+  the component inside it that does, when you drew one.
+- Deployment: draw `deploys` from the **primary** deployment path only, the one the README's quick start uses (often
+  plain Kubernetes manifests or a release bundle), to each container it deploys (evidence: the manifest's `image:` or
+  `k8s-object:` facts). For alternative paths (Helm chart, kustomize variants, Terraform), say in their `details`
+  what they deploy and how they differ, and draw a relation only for what they add that the primary path doesn't
+  (an extra datastore, a managed service). Twelve containers times four deployment paths is clutter, not insight.
+- The digest marks callers that look like test or manual clients (`client.py`, `AdServiceClient.java`). Read them
+  before drawing an arrow: a tool for trying a service out is not a caller in the running system.
 - Externals and actors: `calls` to an external, `uses` from an actor.
 
 ## Output
@@ -112,7 +121,7 @@ One JSON file at `output`:
 {
   "format": 1,
   "repos": [{ "id": "REPO", "commit": "COMMIT", "tree": "TREE" }],
-  "analysis": { "job": "JOB ID", "brief": "map@1", "tool": "TOOL", "facts": "FACTS", "model": "the model you are", "session": "a link to this session, if you have one" },
+  "analysis": { "job": "JOB ID", "brief": "map@2", "tool": "TOOL", "facts": "FACTS", "model": "the model you are", "session": "a link to this session, if you have one" },
   "elements": [
     { "id": "shop", "kind": "system", "name": "Online Shop", "summary": "…", "paths": ["*", "docs/", ".github/"] },
     { "id": "shop.cart", "kind": "container", "parent": "shop", "name": "Cart service", "tech": ["C#", "gRPC"],
@@ -133,9 +142,9 @@ Take `repos`, `job`, `brief`, `tool` and `facts` from `job.json` (`repo.id`, `re
 `brief`, `tool`, `facts`). `summary` is plain text under 400 characters: what it does and why it exists. Longer
 explanations go in `details` (Markdown). `tech` lists languages and key frameworks.
 
-## Keeping ids (when there is a previous map)
+## Keeping ids (only when job.json has `inputs.previousMap`)
 
-The project already has a map. Start from it: keep every id that still describes the same thing, update names,
+If `inputs.previousMap` is present, the project already has a map. Start from it: keep every id that still describes the same thing, update names,
 summaries, paths and relations, and add new elements for new things. An id missing from your output must be listed
 under `retire` with a reason (`{"id": "shop.old-worker", "reason": "removed in this commit range"}`). Never give an
 old id to a different thing.

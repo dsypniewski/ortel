@@ -140,7 +140,7 @@ func Digest(w io.Writer, s *facts.Snapshot) {
 	}
 	for _, n := range sortedKeys(seenName) {
 		if bs := slices.Compact(sortedCopy(seenName[n])); len(bs) > 1 {
-			p("Note: %d different versions of %s exist in the tree.\n\n", len(bs), n)
+			p("Note: %s exists in %d different versions (each listed above with its identical copies); diff them to see what differs.\n\n", n, len(bs))
 		}
 	}
 
@@ -189,7 +189,11 @@ func Digest(w io.Writer, s *facts.Snapshot) {
 			case "grpc-serves":
 				get().serves[r.Value] = true
 			case "grpc-calls":
-				get().calls[r.Value+" ("+path.Base(f.Path)+")"] = true
+				where := path.Base(f.Path)
+				if looksLikeClient(f.Path) {
+					where += ", looks like a test or manual client"
+				}
+				get().calls[r.Value+" ("+where+")"] = true
 			case "env-read":
 				get().env[r.Value] = true
 			case "http-route":
@@ -342,6 +346,14 @@ func Digest(w io.Writer, s *facts.Snapshot) {
 	if len(skipped) > 0 {
 		p("## Not read\n\n%s\n\n", strings.Join(skipped, ", "))
 	}
+}
+
+// looksLikeClient spots files that call a service only to try it out: client.py, AdServiceClient.java, tests.
+func looksLikeClient(p string) bool {
+	b := strings.ToLower(path.Base(p))
+	b = strings.TrimSuffix(b, path.Ext(b))
+	return strings.HasSuffix(b, "client") || strings.HasPrefix(b, "test") || strings.HasSuffix(b, "_test") || strings.HasSuffix(b, "test") ||
+		strings.Contains("/"+strings.ToLower(p), "/test/") || strings.Contains("/"+strings.ToLower(p), "/tests/")
 }
 
 func objSig(f *facts.File) string {

@@ -11,7 +11,7 @@ import (
 )
 
 var goExtractor = &Extractor{
-	ID: "go", Version: 1,
+	ID: "go", Version: 2,
 	Match:   func(p string) bool { return ext(p) == ".go" },
 	Extract: extractGo,
 }
@@ -69,7 +69,7 @@ func extractGo(src []byte) Facts {
 			f.ref("grpc-calls", strings.TrimSuffix(strings.TrimPrefix(name, "New"), "Client"))
 		case name == "HandleFunc" || name == "Handle" || name == "Path" || name == "PathPrefix":
 			if len(call.Args) > 0 {
-				if s, ok := stringLit(call.Args[0]); ok && strings.HasPrefix(s, "/") {
+				if s, ok := routeLit(call.Args[0]); ok && strings.HasPrefix(s, "/") {
 					f.ref("http-route", s)
 				}
 			}
@@ -82,6 +82,17 @@ func extractGo(src []byte) Facts {
 
 // envNameRe matches names that look like environment variables: PORT, PRODUCT_CATALOG_SERVICE_ADDR.
 var envNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,}$`)
+
+// routeLit reads a route path: a string literal, or prefix + "literal" (baseURL+"/cart"), recorded as the literal.
+func routeLit(e ast.Expr) (string, bool) {
+	if s, ok := stringLit(e); ok {
+		return s, true
+	}
+	if b, ok := e.(*ast.BinaryExpr); ok && b.Op == token.ADD {
+		return stringLit(b.Y)
+	}
+	return "", false
+}
 
 func calleeName(e ast.Expr) string {
 	switch x := e.(type) {

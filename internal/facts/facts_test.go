@@ -77,7 +77,7 @@ func TestGo(t *testing.T) {
 	eq(t, "imports", f.Imports, []string{"example.com/shop/frontend/genproto", "net/http", "os"})
 	eq(t, "env", refs(f, "env-read"), []string{"CART_SERVICE_ADDR", "CHECKOUT_SERVICE_ADDR", "PORT"})
 	eq(t, "calls", refs(f, "grpc-calls"), []string{"CartService"})
-	eq(t, "routes", refs(f, "http-route"), []string{"/cart"})
+	eq(t, "routes", refs(f, "http-route"), []string{"/cart", "/product"})
 
 	g := extract(t, "src/frontend/genproto/shop.pb.go")
 	if !g.Generated || len(g.Refs) != 0 {
@@ -175,6 +175,7 @@ func TestDeploy(t *testing.T) {
 
 	ku := extract(t, "kubernetes/kustomization.yaml")
 	eq(t, "kustomize", append([]string{ku.Lang}, refs(ku, "resource")...), []string{"kustomize", "frontend.yaml"})
+	eq(t, "kustomize patch", append(syms(ku, "k8s-patch"), refs(ku, "env-set")...), []string{"Deployment/frontend", "REDIS_ADDR=memorystore:6379"})
 
 	sk := extract(t, "skaffold.yaml")
 	eq(t, "skaffold", syms(sk, "build-artifact"), []string{"cart src/cart/src", "frontend src/frontend"})
@@ -185,6 +186,7 @@ func TestDeploy(t *testing.T) {
 		t.Errorf("lang %q", h.Lang)
 	}
 	eq(t, "helm objects", syms(h, "k8s-object"), []string{"Deployment/{{ .Values.cart.name }}"})
+	eq(t, "helm images", refs(h, "image"), []string{"{{ .Values.images.repository }}/cart"})
 	if c := extract(t, "chart/Chart.yaml"); c.Lang != "helm-chart" || c.Name != "shop" {
 		t.Errorf("chart: %+v", c)
 	}

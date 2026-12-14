@@ -338,6 +338,23 @@ func (c *checker) checkAgainstFacts(m *Map, snap *facts.Snapshot, exclude []stri
 			c.warnf(e.ID, "owns no files, has no children and no relations")
 		}
 	}
+	// A datastore nothing uses, or an interface nothing exposes or implements, is usually a missing relation.
+	inbound := map[string]map[string]bool{}
+	for _, r := range m.Relations {
+		if inbound[r.To] == nil {
+			inbound[r.To] = map[string]bool{}
+		}
+		inbound[r.To][r.Kind] = true
+	}
+	for _, e := range m.Elements {
+		in := inbound[e.ID]
+		switch {
+		case e.Kind == Datastore && !in["reads"] && !in["writes"] && !in["calls"]:
+			c.warnf(e.ID, "a datastore nothing reads, writes or calls; add the relation from what uses it")
+		case e.Kind == Interface && !in["exposes"] && !in["implements"] && !hasChild[e.ID]:
+			c.warnf(e.ID, "an interface nothing exposes or implements; add the relation from what serves it")
+		}
+	}
 }
 
 func runnable(u facts.Unit) bool {

@@ -100,6 +100,7 @@ func main() {
 	mustMapEnv(&addr, "CHECKOUT_SERVICE_ADDR")
 	_ = pb.NewCartServiceClient(nil)
 	http.HandleFunc("/cart", nil)
+	http.HandleFunc(addr+"/product", nil)
 	http.ListenAndServe(":"+os.Getenv("PORT"), nil)
 }
 
@@ -144,7 +145,7 @@ spec:
   - port: 80
     targetPort: 8080
 `,
-	"kubernetes/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- frontend.yaml\n",
+	"kubernetes/kustomization.yaml": "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- frontend.yaml\npatches:\n- patch: |-\n    apiVersion: apps/v1\n    kind: Deployment\n    metadata:\n      name: frontend\n    spec:\n      template:\n        spec:\n          containers:\n          - name: server\n            env:\n            - name: REDIS_ADDR\n              value: \"memorystore:6379\"\n",
 	"chart/Chart.yaml":              "apiVersion: v2\nname: shop\nversion: 0.1.0\n",
 	"chart/templates/cart.yaml":     "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Values.cart.name }}\nspec:\n  template:\n    spec:\n      containers:\n      - image: {{ .Values.images.repository }}/cart\n",
 	"skaffold.yaml":                 "apiVersion: skaffold/v4beta1\nkind: Config\nmetadata:\n  name: shop\nbuild:\n  artifacts:\n  - image: frontend\n    context: src/frontend\n  - image: cart\n    context: src/cart/src\nmanifests:\n  kustomize:\n    paths:\n    - kubernetes\n",

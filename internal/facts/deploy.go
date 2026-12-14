@@ -87,7 +87,7 @@ func firstField(s string) string {
 // ---------- YAML: Kubernetes, kustomize, skaffold, Helm, GitHub workflows ----------
 
 var yamlExtractor = &Extractor{
-	ID: "yaml", Version: 1,
+	ID: "yaml", Version: 2,
 	Match:   func(p string) bool { e := ext(p); return e == ".yaml" || e == ".yml" },
 	Extract: extractYAML,
 }
@@ -95,7 +95,7 @@ var yamlExtractor = &Extractor{
 var (
 	helmKindRe  = regexp.MustCompile(`(?m)^kind:\s*(\w+)\s*$`)
 	helmNameRe  = regexp.MustCompile(`(?m)^metadata:\s*\n\s+name:\s*(.+?)\s*$`)
-	helmImageRe = regexp.MustCompile(`(?m)^\s*image:\s*["']?([^"'\s]+)`)
+	helmImageRe = regexp.MustCompile(`(?m)^\s*(?:-\s*)?image:\s*(.+?)\s*$`)
 )
 
 func extractYAML(src []byte) Facts {
@@ -112,7 +112,7 @@ func extractYAML(src []byte) Facts {
 			f.sym("k8s-object", m[1]+"/"+name, "")
 		}
 		for _, m := range helmImageRe.FindAllStringSubmatch(string(src), -1) {
-			f.ref("image", m[1])
+			f.ref("image", stripDigest(strings.Trim(m[1], `"'`)))
 		}
 		f.normalize()
 		return f
@@ -152,9 +152,30 @@ func yamlDoc(f *Facts, doc map[string]any) {
 			}
 		}
 		for _, p := range list(doc["patches"]) {
-			if m, ok := p.(map[string]any); ok {
-				if s, ok := m["path"].(string); ok {
-					f.ref("resource", s)
+			m, ok := p.(map[string]any)
+			if !ok {
+				continue
+			}
+			if s, ok := m["path"].(string); ok {
+				f.ref("resource", s)
+			}
+			// Inline patches are Kubernetes fragments: keep what they change (env vars, images).
+			if s, ok := m["patch"].(string); ok {
+				dec := yaml.NewDecoder(strings.NewReader(s))
+				for {
+					var pd map[string]any
+					if err := dec.Decode(&pd); err != nil {
+						break
+					}
+					kind, _ := pd["kind"].(string)
+					meta, _ := pd["metadata"].(map[string]any)
+					name, _ := meta["name"].(string)
+					if kind == "" {
+						continue
+					}
+					f.sym("k8s-patch", kind+"/"+name, "")
+					spec, _ := pd["spec"].(map[string]any)
+					podRefs(f, kind, spec)
 				}
 			}
 		}
@@ -225,7 +246,12 @@ func k8sObject(f *Facts, kind string, doc map[string]any) {
 			}
 		}
 	}
-	// Workloads: find the pod spec wherever it sits (Deployment, StatefulSet, Job, CronJob, Pod…).
+	podRefs(f, kind, spec)
+}
+
+// podRefs records the images, ports and env vars of a workload's containers, wherever its pod spec sits
+// (Deployment, StatefulSet, Job, CronJob, Pod…).
+func podRefs(f *Facts, kind string, spec map[string]any) {
 	for _, pod := range podSpecs(kind, spec) {
 		for _, key := range []string{"initContainers", "containers"} {
 			for _, c := range list(pod[key]) {
