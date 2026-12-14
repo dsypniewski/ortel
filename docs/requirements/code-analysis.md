@@ -16,12 +16,15 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-4** *(done)* A call to an interface method also links to each implementation the index records, marked as
   going through an interface ("may call").
 - **CA-5** *(done)* gRPC calls are followed across services (`rpc` links): from the code calling a generated client
-  to the method that serves that rpc. Only services declared in the repository's `.proto` files count. Services that
-  load their protos at run time can't be followed, and that is accepted.
+  to the method that serves that rpc. Only services declared in the repository's `.proto` files count. Node servers
+  that load their protos at run time are followed through the handler each rpc is bound to in
+  `server.addService(X.service, {rpc: handler})`: the facts record the binding, and the index resolves the handler.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
-- **CA-7** *(done)* Facts add links only where the indexes don't already show a link between the same two files:
-  - a gRPC client, from the declaration that creates it to the type on the server's line, or to the serving file;
+- **CA-7** *(done)* Facts add links only where the indexes don't already show them:
+  - a gRPC client, from the declaration that creates it to what serves the service (the serving type or handlers
+    the index found, else the type on the server's line, else the serving file), unless the index already follows
+    a call from that file to the same service;
   - an import from a file to the files it brings in (Go imports through go.mod, relative JS imports, Python
     imports).
 - **CA-8** *(done)* Calls into libraries and generated code aren't drawn as links.
@@ -47,11 +50,21 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-15** *(done, user)* A relation with no code links behind it (to an external system, a datastore, over HTTP)
   is anchored as low as its evidence allows:
   1. the declaration holding the cited lines, or every outermost declaration a cited range spans;
-  2. the declarations that use a library the evidence cites as imported (`import:X` facts, matched against the
+  2. for a cited gRPC server, the type whose methods serve the service, or the handlers bound to it;
+  3. for another cited fact the facts place on lines (gRPC clients, environment variables read, HTTP routes), the
+     declarations holding those lines;
+  4. the declarations that use a library the evidence cites as imported (`import:X` facts, matched against the
      libraries the indexes record each declaration using);
-  3. otherwise the cited file.
-- **CA-16** *(partial)* Code that runs at module level (outside any function) anchors a relation at its file for
-  now. A lower anchor for it is still wanted (see the known limits).
+  5. otherwise the cited file.
+- **CA-16** *(done, user)* Code that runs when a file loads (outside every function and class) is a declaration
+  of its own, so relations anchor there instead of at the file: "(top level)" in Python and JavaScript, and
+  "__main__" for Python's `if __name__ == "__main__":` block. Library uses there are kept on it.
+- **CA-24** *(done, user)* Constructors are declarations (Java, C#, JavaScript), and so are JavaScript class
+  methods, so calls and library uses in them land on them.
+- **CA-25** *(done, user)* Facts keep every line a gRPC client or server, environment variable read or HTTP route
+  appears on.
+- **CA-26** *(done, user)* The map brief asks for lines on every relation's evidence in a code file unless the cited
+  fact has one, and `ortel map check` warns when it is missing.
 
 ## Library uses
 
@@ -66,8 +79,11 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 
 ## Known limits
 
-These are accepted for now:
-
-- **CA-22** *(open)* A use inside a C# constructor anchors at the file, because the facts don't record
-  constructors as declarations.
-- **CA-23** *(open)* A relation whose evidence names no import and no lines anchors at the file.
+- **CA-22** *(done)* A use inside a C# constructor anchored at the file. Fixed by CA-24.
+- **CA-23** *(done)* A relation whose evidence names no import and no lines anchored at the file. Fixed by CA-26:
+  the map check now flags such evidence.
+- **CA-27** *(open)* Files that aren't code (Terraform, Kubernetes, workflows, protos, skaffold) have no
+  declarations, so relations between infrastructure, and the interface end of `exposes`, stop at the file or the
+  element. Making their blocks declarations is the proposed next step.
+- **CA-28** *(open)* A JavaScript top-level card has no entry icon, because a file can't tell whether
+  `package.json` starts it. Python's `__main__` block does.

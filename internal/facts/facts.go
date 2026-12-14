@@ -45,7 +45,7 @@ type Symbol struct {
 type Ref struct {
 	Kind  string `json:"kind"` // see RefKinds
 	Value string `json:"value"`
-	Line  int    `json:"line,omitempty"` // where it first appears, for gRPC servers and clients
+	Lines []int  `json:"lines,omitempty"` // every line it is on, for refs found in code (gRPC, env reads, routes)
 }
 
 // SymbolKinds and RefKinds document the kinds extractors emit. The schema checks the shape, not the list, so a
@@ -61,18 +61,22 @@ var (
 		"build-artifact", // skaffold: Name is the image, Detail the build context
 		// Code declarations (with Line): Name is "Type.method" for methods.
 		"type", "class", "interface", "func", "method",
+		// Code that runs when the file loads, outside any declaration: "(top level)", and Python's
+		// `if __name__ == "__main__":` block as "__main__".
+		"module",
 	}
 	RefKinds = []string{
-		"env-read",    // the code reads this environment variable
-		"env-set",     // a manifest sets NAME=value
-		"grpc-serves", // the code implements this gRPC service
-		"grpc-calls",  // the code creates a client for this gRPC service
-		"http-route",  // the code registers this HTTP path
-		"image",       // a deployment runs this container image
-		"base-image",  // a Dockerfile builds FROM this image
-		"port",        // a port that is exposed or listened on
-		"resource",    // a kustomization/helm/skaffold file includes this path
-		"action",      // a CI workflow uses this action
+		"env-read",     // the code reads this environment variable
+		"env-set",      // a manifest sets NAME=value
+		"grpc-serves",  // the code implements this gRPC service
+		"grpc-calls",   // the code creates a client for this gRPC service
+		"grpc-handler", // Service.rpc=handler: a Node server binds this function to this rpc (addService)
+		"http-route",   // the code registers this HTTP path
+		"image",        // a deployment runs this container image
+		"base-image",   // a Dockerfile builds FROM this image
+		"port",         // a port that is exposed or listened on
+		"resource",     // a kustomization/helm/skaffold file includes this path
+		"action",       // a CI workflow uses this action
 		"module-source",
 	}
 )
@@ -133,13 +137,23 @@ func (f *Facts) normalize() {
 	f.Symbols = slices.CompactFunc(f.Symbols, func(a, b Symbol) bool {
 		return a.Kind == b.Kind && a.Name == b.Name && a.Detail == b.Detail && a.Line == b.Line
 	})
-	slices.SortFunc(f.Refs, func(a, b Ref) int {
-		if c := strings.Compare(a.Kind+"\x00"+a.Value, b.Kind+"\x00"+b.Value); c != 0 {
-			return c
+	slices.SortFunc(f.Refs, func(a, b Ref) int { return strings.Compare(a.Kind+"\x00"+a.Value, b.Kind+"\x00"+b.Value) })
+	var refs []Ref
+	for _, r := range f.Refs {
+		if n := len(refs); n > 0 && refs[n-1].Kind == r.Kind && refs[n-1].Value == r.Value {
+			refs[n-1].Lines = append(refs[n-1].Lines, r.Lines...)
+		} else {
+			refs = append(refs, Ref{Kind: r.Kind, Value: r.Value, Lines: slices.Clone(r.Lines)})
 		}
-		return a.Line - b.Line
-	})
-	f.Refs = slices.CompactFunc(f.Refs, func(a, b Ref) bool { return a.Kind == b.Kind && a.Value == b.Value })
+	}
+	for i := range refs {
+		slices.Sort(refs[i].Lines)
+		refs[i].Lines = slices.Compact(refs[i].Lines)
+		if len(refs[i].Lines) == 0 {
+			refs[i].Lines = nil
+		}
+	}
+	f.Refs = refs
 }
 
 func (f *Facts) ref(kind, value string) {
@@ -151,8 +165,18 @@ func (f *Facts) ref(kind, value string) {
 // refAt records a ref and the line it is on.
 func (f *Facts) refAt(kind, value string, line int) {
 	if value != "" {
-		f.Refs = append(f.Refs, Ref{Kind: kind, Value: value, Line: line})
+		f.Refs = append(f.Refs, Ref{Kind: kind, Value: value, Lines: []int{line}})
 	}
+}
+
+// RefLines returns the lines a file's facts place a ref on (kind and value, as in a "kind:value" fact).
+func (f *Facts) RefLines(kind, value string) []int {
+	for _, r := range f.Refs {
+		if r.Kind == kind && r.Value == value {
+			return r.Lines
+		}
+	}
+	return nil
 }
 
 // match is one regular expression match and the line it starts on.
@@ -197,7 +221,8 @@ func sortedUnique(s []string) []string {
 func base(p string) string { return path.Base(p) }
 func ext(p string) string  { return strings.ToLower(path.Ext(p)) }
 
-// Decl is a code declaration that Ortel shows as its own node: a type, class, interface, function or method.
+// Decl is a code declaration that Ortel shows as its own node: a type, class, interface, function or method, or
+// the code that runs when the file loads (kind module).
 // Key names it within its file: its name, plus "@line" when an earlier declaration has the same name (overloads).
 type Decl struct {
 	Key string
@@ -205,7 +230,7 @@ type Decl struct {
 }
 
 // declKinds are the symbol kinds that are declarations.
-var declKinds = map[string]bool{"type": true, "class": true, "interface": true, "func": true, "method": true}
+var declKinds = map[string]bool{"type": true, "class": true, "interface": true, "func": true, "method": true, "module": true}
 
 // Decls lists a file's declarations, types and functions first, then methods, each group in symbol order. A
 // generated file has none.

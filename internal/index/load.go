@@ -39,6 +39,7 @@ type Super struct {
 // Use is a declaration's use of code from outside the repository: a library, a framework, the standard library.
 type Use struct {
 	At    Loc      // the declaration (a function or method, or a type for uses outside any of them)
+	Top   bool     // outside every declaration, in code that runs when the file loads: At is the line of the use
 	Lib   string   // the library as people name it: the import path (Go) or package (npm, NuGet, Maven, pip)
 	Names []string // every name the index gives it (package, namespace), for matching what an import says
 }
@@ -96,9 +97,24 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 	known := map[string]bool{}     // hand-written files of the snapshot
 	spans := map[string][][2]int{} // file -> declaration spans from the facts, 1-based, for indexers that give none
 	rpcs := map[string]string{}    // service.lower(method) -> Service.Method, from the proto files
+	type handler struct{ key, name string }
+	handlers := map[string]map[int][]handler{} // file -> line -> the rpcs a Node server binds there (addService)
 	for _, f := range snap.Files {
 		if f.Facts == nil {
 			continue
+		}
+		for _, r := range f.Facts.Refs {
+			rpc, fn, ok := strings.Cut(r.Value, "=")
+			if r.Kind != "grpc-handler" || !ok {
+				continue
+			}
+			svc, meth, _ := strings.Cut(rpc, ".")
+			if handlers[f.Path] == nil {
+				handlers[f.Path] = map[int][]handler{}
+			}
+			for _, l := range r.Lines {
+				handlers[f.Path][l] = append(handlers[f.Path][l], handler{svc + "." + strings.ToLower(meth), fn})
+			}
 		}
 		for _, s := range f.Facts.Symbols {
 			switch {
@@ -248,6 +264,16 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		}
 	}
 
+	// Node servers bind a function to each rpc by name in server.addService(X.service, {rpc: fn}): the function is
+	// what the index resolves the handler's name to on that line.
+	for _, r := range refs {
+		for _, h := range handlers[r.file][int(r.at.Start.Line)+1] {
+			if rpcs[h.key] != "" && name(r.sym) == h.name && !slices.Contains(servers[h.key], r.sym) {
+				servers[h.key] = append(servers[h.key], r.sym)
+			}
+		}
+	}
+
 	g := &Graph{Manifest: m}
 	seen := map[string]bool{}
 	add := func(from def, toSym, kind, via, label string) {
@@ -293,7 +319,7 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		}
 	}
 	// Uses of code from outside the repository, by the innermost function or method holding them, else the
-	// innermost type.
+	// innermost type, else the line they are on (code that runs when the file loads).
 	libs := map[string]*Use{} // symbol -> its library, nil when it has none
 	uses := map[Loc]map[string]*Use{}
 	for _, r := range outside {
@@ -319,14 +345,15 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 				break
 			}
 		}
-		if at == nil {
-			continue
+		loc, top := Loc{r.file, int(r.at.Start.Line) + 1}, true // code that runs when the file loads
+		if at != nil {
+			loc, top = at.loc, false
 		}
-		if uses[at.loc] == nil {
-			uses[at.loc] = map[string]*Use{}
+		if uses[loc] == nil {
+			uses[loc] = map[string]*Use{}
 		}
-		if u := uses[at.loc][lib.Lib]; u == nil {
-			uses[at.loc][lib.Lib] = &Use{At: at.loc, Lib: lib.Lib, Names: slices.Clone(lib.Names)}
+		if u := uses[loc][lib.Lib]; u == nil {
+			uses[loc][lib.Lib] = &Use{At: loc, Top: top, Lib: lib.Lib, Names: slices.Clone(lib.Names)}
 		} else {
 			for _, n := range lib.Names {
 				if !slices.Contains(u.Names, n) {

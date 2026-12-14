@@ -278,7 +278,16 @@ func (c *checker) checkAgainstFacts(m *Map, snap *facts.Snapshot, exclude []stri
 		}
 	}
 	for i, r := range m.Relations {
-		checkEv(fmt.Sprintf("relations[%d] %s -%s-> %s", i, r.From, r.Kind, r.To), r.Evidence)
+		where := fmt.Sprintf("relations[%d] %s -%s-> %s", i, r.From, r.Kind, r.To)
+		checkEv(where, r.Evidence)
+		if r.Kind == "deploys" || r.Kind == "runs_on" {
+			continue
+		}
+		for _, e := range r.Evidence {
+			if f := files[e.Path]; f != nil && e.Lines == "" && len(facts.Decls(f.Facts)) > 0 && !placed(f.Facts, e.Fact) {
+				c.warnf(where, "evidence %s: say where in the code it happens, with lines (or a fact that has a line, such as grpc-calls, env-read or an import), so the arrow can start at the code that does it", e.Path)
+			}
+		}
 	}
 
 	owners, ties := Owners(m, paths)
@@ -366,6 +375,16 @@ func runnable(u facts.Unit) bool {
 }
 
 // hasFact reports whether a file's facts include a fact written as kind:value.
+// placed reports whether a cited fact says where in a code file it happens: a ref the facts give lines for, or
+// an import (the indexes record which declarations use each library).
+func placed(fa *facts.Facts, fact string) bool {
+	kind, val, ok := strings.Cut(fact, ":")
+	if !ok {
+		return false
+	}
+	return kind == "import" || len(fa.RefLines(kind, val)) > 0
+}
+
 func hasFact(f *facts.File, fact string) bool {
 	if f.Facts == nil {
 		return false

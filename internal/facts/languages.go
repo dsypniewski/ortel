@@ -13,7 +13,7 @@ import (
 // ---------- JavaScript / TypeScript ----------
 
 var jsExtractor = &Extractor{
-	ID: "js", Version: 5,
+	ID: "js", Version: 6,
 	Match: func(p string) bool {
 		switch ext(p) {
 		case ".js", ".mjs", ".cjs", ".jsx":
@@ -25,7 +25,7 @@ var jsExtractor = &Extractor{
 }
 
 var tsExtractor = &Extractor{
-	ID: "ts", Version: 5,
+	ID: "ts", Version: 6,
 	Match: func(p string) bool {
 		switch ext(p) {
 		case ".ts", ".tsx", ".mts", ".cts":
@@ -50,14 +50,15 @@ func extractJS(src []byte, lang string) Facts {
 	for _, m := range jsImportRe.FindAllStringSubmatch(s, -1) {
 		f.Imports = append(f.Imports, firstNonEmpty(m[1:]...))
 	}
-	for _, m := range jsEnvRe.FindAllStringSubmatch(s, -1) {
-		f.ref("env-read", firstNonEmpty(m[1:]...))
+	for _, m := range matches(jsEnvRe, s) {
+		f.refAt("env-read", firstNonEmpty(m.sub[1:]...), m.line)
 	}
 	for _, m := range matches(jsAddSvcRe, s) {
 		f.refAt("grpc-serves", m.sub[1], m.line)
 	}
-	for _, m := range jsRouteRe.FindAllStringSubmatch(s, -1) {
-		f.ref("http-route", m[1])
+	jsHandlers(&f, s)
+	for _, m := range matches(jsRouteRe, s) {
+		f.refAt("http-route", m.sub[1], m.line)
 	}
 	if !f.Generated {
 		jsDecls(&f, s)
@@ -106,7 +107,7 @@ func extractPackageJSON(src []byte) Facts {
 // ---------- Python ----------
 
 var pythonExtractor = &Extractor{
-	ID: "python", Version: 5,
+	ID: "python", Version: 6,
 	Match:   func(p string) bool { return ext(p) == ".py" },
 	Extract: extractPython,
 }
@@ -136,8 +137,8 @@ func extractPython(src []byte) Facts {
 	for _, m := range pyFromRe.FindAllStringSubmatch(s, -1) {
 		f.Imports = append(f.Imports, m[1])
 	}
-	for _, m := range pyEnvRe.FindAllStringSubmatch(s, -1) {
-		f.ref("env-read", firstNonEmpty(m[1:]...))
+	for _, m := range matches(pyEnvRe, s) {
+		f.refAt("env-read", firstNonEmpty(m.sub[1:]...), m.line)
 	}
 	if !f.Generated {
 		for _, m := range matches(pyServesRe, s) {
@@ -147,8 +148,8 @@ func extractPython(src []byte) Facts {
 			f.refAt("grpc-calls", m.sub[1], m.line)
 		}
 	}
-	for _, m := range pyRouteRe.FindAllStringSubmatch(s, -1) {
-		f.ref("http-route", m[1])
+	for _, m := range matches(pyRouteRe, s) {
+		f.refAt("http-route", m.sub[1], m.line)
 	}
 	if !f.Generated {
 		pyDecls(&f, s)
@@ -190,7 +191,7 @@ func extractRequirements(src []byte) Facts {
 // ---------- Java ----------
 
 var javaExtractor = &Extractor{
-	ID: "java", Version: 5,
+	ID: "java", Version: 6,
 	Match:   func(p string) bool { e := ext(p); return e == ".java" || e == ".kt" },
 	Extract: extractJava,
 }
@@ -214,8 +215,8 @@ func extractJava(src []byte) Facts {
 	for _, m := range javaImportRe.FindAllStringSubmatch(s, -1) {
 		f.Imports = append(f.Imports, m[1])
 	}
-	for _, m := range javaEnvRe.FindAllStringSubmatch(s, -1) {
-		f.ref("env-read", firstNonEmpty(m[1:]...))
+	for _, m := range matches(javaEnvRe, s) {
+		f.refAt("env-read", firstNonEmpty(m.sub[1:]...), m.line)
 	}
 	if !f.Generated {
 		for _, m := range matches(javaServesRe, s) {
@@ -328,7 +329,7 @@ func extractPom(src []byte) Facts {
 // ---------- C# ----------
 
 var csharpExtractor = &Extractor{
-	ID: "csharp", Version: 5,
+	ID: "csharp", Version: 6,
 	Match:   func(p string) bool { return ext(p) == ".cs" },
 	Extract: extractCSharp,
 }
@@ -352,8 +353,8 @@ func extractCSharp(src []byte) Facts {
 	for _, m := range csUsingRe.FindAllStringSubmatch(s, -1) {
 		f.Imports = append(f.Imports, m[1])
 	}
-	for _, m := range csEnvRe.FindAllStringSubmatch(s, -1) {
-		f.ref("env-read", firstNonEmpty(m[1:]...))
+	for _, m := range matches(csEnvRe, s) {
+		f.refAt("env-read", firstNonEmpty(m.sub[1:]...), m.line)
 	}
 	if !f.Generated {
 		// Grpc.Tools generates Outer.Service.ServiceBase and Outer.Service.ServiceClient: the last two parts match.

@@ -11,7 +11,7 @@ import (
 )
 
 var goExtractor = &Extractor{
-	ID: "go", Version: 6,
+	ID: "go", Version: 7,
 	Match:   func(p string) bool { return ext(p) == ".go" },
 	Extract: extractGo,
 }
@@ -60,7 +60,7 @@ func extractGo(src []byte) Facts {
 			// os.Getenv("X"), os.LookupEnv("X"), and helpers such as mustMapEnv(&v, "X").
 			for _, a := range call.Args {
 				if s, ok := stringLit(a); ok && envNameRe.MatchString(s) {
-					f.ref("env-read", s)
+					f.refAt("env-read", s, fset.Position(a.Pos()).Line)
 				}
 			}
 		case strings.HasPrefix(name, "Register") && strings.HasSuffix(name, "Server") && len(name) > len("RegisterServer"):
@@ -71,7 +71,7 @@ func extractGo(src []byte) Facts {
 		case name == "HandleFunc" || name == "Handle" || name == "Path" || name == "PathPrefix":
 			if len(call.Args) > 0 {
 				if s, ok := routeLit(call.Args[0]); ok && strings.HasPrefix(s, "/") {
-					f.ref("http-route", s)
+					f.refAt("http-route", s, fset.Position(call.Pos()).Line)
 				}
 			}
 		}

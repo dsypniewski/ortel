@@ -48,3 +48,102 @@ func TestDeclarations(t *testing.T) {
 		t.Errorf("generated Go file: %s", d)
 	}
 }
+
+// spansOf lists declarations with the lines they span, constructors and top-level code included.
+func spansOf(f Facts) string {
+	var out []string
+	for _, s := range Decls(&f) {
+		d := s.Kind + " " + s.Key + "@" + itoa(s.Line) + "-" + itoa(s.End)
+		if s.Detail == "constructor" {
+			d += " ctor"
+		}
+		out = append(out, d)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestDeclarationSpans(t *testing.T) {
+	js := `'use strict';
+const pino = require('pino');
+const logger = pino({
+  name: 'x',
+});
+require('@google-cloud/profiler').start({ serviceContext: {} });
+
+class Server {
+  constructor(port) {
+    this.port = port;
+  }
+
+  static Charge(call, cb) {
+    if (call) { cb(); }
+  }
+}
+
+function main() {
+  const s = "}";
+  return s;
+}
+
+module.exports = function charge (request) {
+  return 1;
+};
+main();
+`
+	py := `"""Docs."""
+import os
+from x import y
+
+logger = make_logger()
+
+@decorate
+def start():
+    pass
+
+if __name__ == "__main__":
+    logger.info("start")
+    start()
+`
+	cs := "namespace cart\n{\n    public class AlloyDBCartStore : ICartStore\n    {\n        public AlloyDBCartStore(IConfiguration configuration)\n        {\n            var c = Client.Create();\n        }\n        public async Task AddItemAsync(string userId)\n        {\n        }\n    }\n}\n"
+	cases := []struct {
+		name string
+		got  Facts
+		want string
+	}{
+		{"js", extractJS([]byte(js), "javascript"),
+			"class Server@8-16, func charge@23-25, func main@18-21, module (top level)@3-26, method Server.Charge@13-15, method Server.constructor@9-11 ctor"},
+		{"python", extractPython([]byte(py)),
+			"func start@8-9, module (top level)@5-5, module __main__@11-13"},
+		{"csharp", extractCSharp([]byte(cs)),
+			"class AlloyDBCartStore@3-12, method AlloyDBCartStore.AddItemAsync@9-11, method AlloyDBCartStore.AlloyDBCartStore@5-8 ctor"},
+	}
+	for _, c := range cases {
+		if got := spansOf(c.got); got != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// A Node gRPC server names the function serving each rpc in addService.
+func TestJSHandlers(t *testing.T) {
+	src := "function main () {\n  server.addService(shopProto.CurrencyService.service, {getSupportedCurrencies, convert});\n  this.server.addService(\n    pkg.PaymentService.service,\n    {\n      charge: HipsterShopServer.ChargeServiceHandler.bind(this)\n    }\n  );\n}\n"
+	f := extractJS([]byte(src), "javascript")
+	var got []string
+	for _, r := range f.Refs {
+		if r.Kind == "grpc-handler" || r.Kind == "grpc-serves" {
+			got = append(got, r.Kind+" "+r.Value+"@"+itoa(r.Lines[0]))
+		}
+	}
+	want := "grpc-handler CurrencyService.convert=convert@2, grpc-handler CurrencyService.getSupportedCurrencies=getSupportedCurrencies@2, grpc-handler PaymentService.charge=ChargeServiceHandler@6, grpc-serves CurrencyService@2, grpc-serves PaymentService@3"
+	if g := strings.Join(got, ", "); g != want {
+		t.Errorf("got  %s\nwant %s", g, want)
+	}
+}
+
+// Refs keep every line they appear on.
+func TestRefLines(t *testing.T) {
+	f := extractPython([]byte("import os\nA = os.environ[\"PORT\"]\n\ndef f():\n    return os.getenv(\"PORT\")\n"))
+	if got := f.RefLines("env-read", "PORT"); len(got) != 2 || got[0] != 2 || got[1] != 5 {
+		t.Errorf("env-read PORT lines: %v", got)
+	}
+}

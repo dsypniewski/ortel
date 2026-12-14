@@ -142,6 +142,9 @@ func TestCheckFindsMistakes(t *testing.T) {
 		{"missing evidence file", func(p *Proposal) { p.Elements[1].Evidence[0].Path = "src/frontend/nope.go" }, "no such file"},
 		{"fact not in file", func(p *Proposal) { p.Elements[2].Evidence[0].Fact = "grpc-serves:Nope" }, `don't include "grpc-serves:Nope"`},
 		{"bad lines", func(p *Proposal) { p.Elements[1].Evidence[0].Lines = "a-b" }, "should look like 12 or 12-40"},
+		{"evidence with no place in the code", func(p *Proposal) {
+			p.Relations[0].Evidence[0] = Evidence{Path: "src/frontend/main.go", Note: "calls the cart"}
+		}, "say where in the code it happens"},
 		{"relation to nothing", func(p *Proposal) { p.Relations[0].To = "shop.nope" }, `to "shop.nope" isn't an element`},
 		{"relation without evidence", func(p *Proposal) { p.Relations[1].Evidence = nil }, `needs evidence, or "inferred": true`},
 		{"duplicate relation", func(p *Proposal) { p.Relations = append(p.Relations, p.Relations[1]) }, "listed twice"},

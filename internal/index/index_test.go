@@ -199,6 +199,62 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// TestNodeHandlers follows a gRPC call to a Node server, which binds its handlers by name in addService (the facts
+// record which name serves which rpc, the index resolves the name), and keeps a library use in code that runs when
+// the file loads.
+func TestNodeHandlers(t *testing.T) {
+	const (
+		js      = "scip-typescript npm shop 0.1 `server.js`/"
+		convert = js + "convert()."
+		jsMain  = js + "main()."
+		goMain  = "scip-go gomod example.com/web 0.1 `example.com/web`/main()."
+		stub    = "scip-go gomod example.com/web 0.1 `example.com/web/genproto`/CurrencyServiceClient#Convert()."
+		pino    = "scip-typescript npm pino 10.4.0 `pino.d.ts`/pino()."
+	)
+	dir := t.TempDir()
+	writeIndex(t, filepath.Join(dir, "all.scip"), &scip.Index{Documents: []*scip.Document{
+		{RelativePath: "main.go", Occurrences: []*scip.Occurrence{
+			occ(goMain, rng(0, 5, 9), true, []int32{0, 0, 4, 1}), // lines 1-5
+			occ(stub, rng(2, 3, 10), false, nil),
+		}},
+		{RelativePath: "server.js", Occurrences: []*scip.Occurrence{
+			occ(pino, rng(1, 15, 19), false, nil),                   // line 2, outside every declaration
+			occ(convert, rng(9, 9, 16), true, []int32{9, 0, 11, 1}), // lines 10-12
+			occ(jsMain, rng(13, 9, 13), true, []int32{13, 0, 15, 1}),
+			occ(convert, rng(14, 60, 67), false, nil), // server.addService(X.CurrencyService.service, {convert}) on line 15
+		}},
+	}})
+	m := &index.Manifest{Format: index.FormatVersion, Repo: "x", Commit: "c1", Tree: "t1", Units: []index.UnitResult{
+		{Unit: index.Unit{Lang: "javascript", Path: "app"}, Tool: "scip-typescript", Status: index.StatusOK, Index: "all.scip"},
+	}}
+	if err := jsonout.WriteFile(filepath.Join(dir, index.ManifestFile), m); err != nil {
+		t.Fatal(err)
+	}
+	srv := file("app/server.js", "javascript")
+	srv.Facts.Refs = []facts.Ref{{Kind: "grpc-handler", Value: "CurrencyService.convert=convert", Lines: []int{15}}}
+	snap := &facts.Snapshot{Commit: "c1", Files: []facts.File{
+		file("app/main.go", "go"), srv,
+		file("protos/shop.proto", "proto", facts.Symbol{Kind: "proto-rpc", Name: "CurrencyService.Convert"}),
+	}}
+	g, err := index.Load(dir, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rpc []index.Link
+	for _, l := range g.Links {
+		if l.Kind == "rpc" {
+			rpc = append(rpc, l)
+		}
+	}
+	want := []index.Link{{From: index.Loc{File: "app/main.go", Line: 1}, To: index.Loc{File: "app/server.js", Line: 10}, Kind: "rpc", Label: "CurrencyService.Convert"}}
+	if !reflect.DeepEqual(rpc, want) {
+		t.Errorf("rpc links: %+v", rpc)
+	}
+	if len(g.Uses) != 1 || g.Uses[0].Lib != "pino" || !g.Uses[0].Top || g.Uses[0].At != (index.Loc{File: "app/server.js", Line: 2}) {
+		t.Errorf("uses: %+v", g.Uses)
+	}
+}
+
 // fakeTool writes a script named name into dir.
 func fakeTool(t *testing.T, dir, name, body string) {
 	t.Helper()

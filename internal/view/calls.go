@@ -1,6 +1,7 @@
 package view
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode"
@@ -24,7 +25,7 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 			if t, m, ok := strings.Cut(s.Name, "."); ok && types[t] != "" {
 				c.Parent, c.Name = types[t], m
 			}
-		} else if _, ok := types[s.Name]; !ok && s.Kind != "func" {
+		} else if _, ok := types[s.Name]; !ok && s.Kind != "func" && s.Kind != "module" {
 			types[s.Name] = c.ID
 		}
 		v.Code = append(v.Code, c)
@@ -34,12 +35,18 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 
 // Role is what is special about a declaration, by its language's rules, or "":
 //   - entry: where the program starts (Go's main in package main, main in a Python file that runs as a script,
-//     Java's main and C#'s Main in a file with an entry point);
+//     and Python's if __name__ == "__main__": block, Java's main and C#'s Main in a file with an entry point);
 //   - init: runs when its package loads (Go's init);
-//   - constructor: builds an instance (Python's __init__);
+//   - constructor: builds an instance (Python's __init__, Java and C# constructors, JavaScript's constructor);
 //   - test: a test the language's test runner finds (Go's TestX, BenchmarkX, FuzzX and ExampleX, and Python's
 //     test_x, in test files).
 func Role(s facts.Symbol, fa *facts.Facts, test bool) string {
+	if s.Kind == "module" && s.Name == "__main__" {
+		return "entry" // Python's if __name__ == "__main__": block
+	}
+	if s.Kind == "method" && s.Detail == "constructor" {
+		return "constructor" // Java and C# constructors, JavaScript's constructor()
+	}
 	if s.Kind != "func" && s.Kind != "method" {
 		return ""
 	}
@@ -164,12 +171,14 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 	v.libs = map[string][]string{}
 	shown := map[string]map[string]bool{}
 	for _, u := range g.Uses {
-		at := node(u.At)
-		if at == "" {
-			at = nodeOf(u.At, types...)
+		at := ""
+		if !u.Top {
+			at = cmp.Or(node(u.At), nodeOf(u.At, types...))
 		}
 		if at == "" {
-			at = enclosing(byFile[u.At.File], u.At.Line) // a nested function Ortel doesn't show on its own
+			// A nested function Ortel doesn't show on its own, or code that runs when the file loads (not its
+			// leading imports, which no node holds).
+			at = enclosing(byFile[u.At.File], u.At.Line)
 		}
 		if at == "" {
 			continue
@@ -196,15 +205,22 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 	return out
 }
 
-// enclosing is the innermost declaration whose lines hold a line, or "".
+// enclosing is the innermost declaration whose lines hold a line, else the top-level code that holds it, else "".
 func enclosing(syms []symRef, line int) string {
-	best, bestLine := "", 0
+	best, bestLine, top := "", 0, ""
 	for _, r := range syms {
-		if r.sym.Line <= line && line <= max(r.sym.End, r.sym.Line) && r.sym.Line > bestLine {
+		if r.sym.Line > line || line > max(r.sym.End, r.sym.Line) {
+			continue
+		}
+		if r.sym.Kind == "module" {
+			if top == "" || r.sym.Name == "__main__" {
+				top = r.id // the __main__ block sits inside the top-level code's lines
+			}
+		} else if r.sym.Line > bestLine {
 			best, bestLine = r.id, r.sym.Line
 		}
 	}
-	return best
+	return cmp.Or(best, top)
 }
 
 // fileOf is the file a declaration node is in.

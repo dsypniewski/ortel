@@ -600,10 +600,15 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   to declaration when both are open, labelled with the calls ("calls · gRPC: CartService.GetCart"), and doesn't
   draw those links again. A relation with no code behind it (to an external system, a datastore, over HTTP) ends at its element's
   card, or, once the card is open, at the code its evidence points at (`fromCode`, `toCode`), as low as the
-  evidence allows: the declaration holding the cited lines (or every outermost declaration a cited range spans),
-  the declarations that use a library the evidence cites as imported (`import:X` facts, matched against the
-  libraries the indexes record each declaration using), or else the cited file. Code links no relation stands for are drawn on
-  their own at every level; between two containers they show what the map is missing.
+  evidence allows: the declaration holding the cited lines (or every outermost declaration a cited range spans);
+  for a cited gRPC server, the type whose methods serve the service (or the Node handlers bound to it), as the
+  index's rpc links found it; for any other cited fact the facts place on lines (gRPC clients, environment
+  variables read, HTTP routes), the declarations holding those lines; the declarations that use a library the
+  evidence cites as imported (`import:X` facts, matched against the libraries the indexes record each declaration
+  using); or else the cited file. Lines outside every declaration land on the file's top-level code (below). Code
+  links no relation stands for are drawn on their own at every level; between two containers they show what the
+  map is missing. A facts gRPC link is left out when the index already follows that file's calls to the same
+  service, wherever the index lands.
 - **Descriptions (2026-12-14).** Agents describe what every element, file and declaration does and is responsible
   for (briefs/describe.md). `ortel describe prepare` plans the work as independent jobs of a bounded size, each a
   skeleton (the output with every text empty, keyed by element id, file path and declaration key from
@@ -629,9 +634,19 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   evidence linked to the lines on the web host and the code behind them, children, facts, owned patterns and files; a file's page lists its declarations,
   each linked to its line. Clicking an arrow lists what it stands for. Search covers element names, ids, summaries
   and file paths. Declarations with a special role carry an icon: where the program starts (main), what runs when
-  a package loads (Go's init), constructors (Python's __init__) and tests (`view.Role`).
-- The code extractors (go@6, js@5, ts@5, python@5, java@5, csharp@5) record each declaration with its first and
-  last line, the line of each gRPC client and server, and nothing about calls.
+  a package loads (Go's init, and Python's `if __name__ == "__main__":` block), constructors (Python's __init__,
+  Java, C# and JavaScript constructors) and tests (`view.Role`).
+- The code extractors (go@7, js@6, ts@6, python@6, java@6, csharp@6) record each declaration with its first and
+  last line (JavaScript's end where their braces close, and its class methods are declarations too; Java and C#
+  constructors are methods), every line of each gRPC client and server, environment variable read and HTTP route,
+  the function a Node server binds to each rpc (`grpc-handler`), and nothing about calls.
+- **Decision (2026-12-14): code that runs when a file loads is a declaration.** In Python and JavaScript, the
+  statements outside every function and class (after the imports) are one declaration of kind `module` named
+  "(top level)", and Python's `if __name__ == "__main__":` block another named "__main__", with the entry icon. A
+  library used there (a profiler started, a client built, a password read when the module loads) is kept on it
+  (`index.Use.Top`), so relations to external systems start there instead of at the file. Following module-level
+  variables into the functions that use them was not done: it would credit work done once at load time to every
+  function that later reads the result.
 - **Decision (2026-12-14): calls come from compiler-based indexers, never from matching names.** A first version
   matched the names a declaration calls to declarations; checked against SCIP indexers on microservices-demo, every
   link only name matching found was wrong, and it missed real ones. `ortel index` (`internal/index`) now finds the
@@ -652,15 +667,19 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   name, which is how those languages bind it. Only services the .proto files declare count. The class hierarchy comes
   from the same indexes: each type's implementation relationships become `extends` or `implements` links when both
   types are drawn, and the type's `supers` list names every supertype, including those in libraries and generated
-  code. Services that load their protos at run time (Node's @grpc/proto-loader) can't be followed. Calls into
+  code. Services that load their protos at run time (Node's @grpc/proto-loader) are followed through the handlers
+  `server.addService(X.service, {rpc: handler})` names: the facts record which name serves which rpc on which line,
+  and the index resolves that name to the function. Calls into
   libraries and generated code are left out as links, but each declaration's uses of code from outside the repository
   are kept by library (`index.Use`, the import path for Go, the package for npm, NuGet, Maven and pip, or the module
   for Python's standard library), listed on the declaration's page, and used to place relations to external systems
   and datastores on the declarations that talk to them. So the indexers can resolve libraries, `ortel index` installs
   JavaScript and TypeScript dependencies (`npm ci`, scripts off; Ortel writes a tsconfig.json for packages without
   one) and Python dependencies (a virtual environment per project under `.cache/envs/`, which scip-python runs in);
-  each unit's `deps` in the manifest says whether that worked. Code that runs at module level (outside any function)
-  still places a relation only at its file.
+  each unit's `deps` in the manifest says whether that worked.
+- **Decision (2026-12-14): evidence says where in the code.** The map brief (map@3) asks for `lines` whenever a
+  relation cites a code file without a fact that has a line, and `ortel map check` warns when one doesn't, since
+  such an arrow can only start at the whole file.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
 - **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React, plus one vendored

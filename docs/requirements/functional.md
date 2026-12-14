@@ -24,9 +24,10 @@ What each part of the CLI must do. The command reference is in the [README](../.
 
 - **FR-FA-1** *(done)* `ortel facts [--at REV]` lists the tree, fetches only the blobs an extractor reads (in one
   request), and writes a snapshot of every file's facts.
-- **FR-FA-2** *(done)* Facts are what the code says without judgment: imports, declarations with their first and
-  last lines, entry points, environment variables read and set, gRPC services served and called (with the line of
-  each), HTTP routes, declared dependencies, proto services and messages, Dockerfiles, Kubernetes, kustomize,
+- **FR-FA-2** *(done)* Facts are what the code says without judgment: imports, declarations with their first and last
+  lines (including constructors and code that runs when the file loads), entry points, environment variables read
+  (with every line) and set, gRPC services served and called (with every line), the functions a Node server binds to
+  each rpc, HTTP routes, declared dependencies, proto services and messages, Dockerfiles, Kubernetes, kustomize,
   skaffold, Helm and Terraform. Generated files are marked.
 - **FR-FA-3** *(done)* There is one extractor per file type: Go (standard library parser), go.mod, proto,
   Terraform, package.json, JS/TS, Python and requirements files, Java, Gradle, Maven, C#, csproj, Dockerfile, YAML.

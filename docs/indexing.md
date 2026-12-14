@@ -112,13 +112,14 @@ the repositories the build names. If Maven Central answers "429 Too Many Request
 - Each declaration's uses of libraries from outside the repository are listed on its page ("Uses from outside the
   repository"). A map relation to an external system or datastore whose evidence cites an import starts at the
   declarations that use that library. This needs the indexer to resolve the library, which is why `ortel index`
-  installs JavaScript and Python dependencies first. Uses at module level, outside any function, stay with the file.
+  installs JavaScript and Python dependencies first. Uses in code that runs when a file loads (outside every
+  function and class) go to that file's "top-level code" declaration, or its `__main__` block in Python.
 - When code calls an interface method, a link marked "through an interface" goes to each implementation the
   indexer knows. Any one of them may run.
 - `rpc` links follow gRPC calls between services: from the code calling a generated client to the method that
   serves that rpc. This works for Go, Java, C# and Python servers, for services declared in the repository's
-  `.proto` files. Services that load their `.proto` files at run time (Node's `@grpc/proto-loader`, for example)
-  can't be followed.
+  `.proto` files. Node servers that load their `.proto` files at run time (`@grpc/proto-loader`) are followed
+  through the handlers they name in `server.addService(X.service, {rpc: handler})`.
 - `extends` and `implements` links draw the class hierarchy: a class, struct or type and the class or interface it
   builds on, as the indexer records it (for Go, a type and the interfaces it satisfies). A type's page also names
   the supertypes declared outside the repository's own code, such as library interfaces and generated gRPC bases.

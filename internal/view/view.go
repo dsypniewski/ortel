@@ -4,6 +4,7 @@
 package view
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"slices"
@@ -34,8 +35,9 @@ type View struct {
 
 	Index *IndexStatus `json:"index,omitempty"` // how the calls were found; absent when the commit has no index
 
-	symIDs []symRef            // declaration nodes in the order they were added, for indexLinks
-	libs   map[string][]string // declaration node -> every name of the libraries it uses (index.Use.Names)
+	symIDs  []symRef            // declaration nodes in the order they were added, for indexLinks
+	serving map[string][]string // gRPC service -> the declarations serving it
+	libs    map[string][]string // declaration node -> every name of the libraries it uses (index.Use.Names)
 }
 
 // Code is a folder or file inside an element: the level below the map, worked out from the files it owns. Folder
@@ -257,7 +259,6 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 	}
 
 	inDir := v.buildCode(m, paths, owners, byPath)
-	factLinks := v.factLinks(snap, owners, byPath, inDir)
 	if calls != nil {
 		v.CodeLinks = v.indexLinks(calls)
 		v.Index = &IndexStatus{Units: []IndexUnit{}}
@@ -270,18 +271,20 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 		}
 		v.markUnindexed(calls.Manifest)
 	}
+	v.serving = v.servingNodes()
+	factLinks := v.factLinks(snap, owners, byPath, inDir)
 	v.CodeLinks = append(v.CodeLinks, notShown(factLinks, v.CodeLinks)...)
 	slices.SortFunc(v.CodeLinks, func(a, b CodeLink) int {
 		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
 	})
 	v.relationLinks(m, parent)
-	v.relationEnds(owners, parent)
+	v.relationEnds(owners, parent, byPath)
 	v.addTexts(desc, byPath)
 	return v
 }
 
 // relationEnds works out, for each relation, the code nodes inside each end that its evidence points at.
-func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) string) {
+func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) string, byPath map[string]*facts.File) {
 	byFile := map[string][]symRef{}
 	for _, r := range v.symIDs {
 		byFile[fileOf(r.id)] = append(byFile[fileOf(r.id)], r)
@@ -295,10 +298,12 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 		return false
 	}
 	isFile := map[string]bool{}
+	elOf := map[string]string{}
 	for _, c := range v.Code {
 		if c.Kind == "file" {
 			isFile[c.Path] = true
 		}
+		elOf[c.ID] = c.Element
 	}
 	for i := range v.Relations {
 		r := &v.Relations[i]
@@ -318,6 +323,23 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 					found[ev.Path] = nil
 				}
 				found[ev.Path] = append(found[ev.Path], inLines(byFile[ev.Path], ev.Lines)...)
+				kind, value, _ := strings.Cut(ev.Fact, ":")
+				if kind == "grpc-serves" {
+					// What serves the service: the type whose methods serve its rpcs, or the handlers bound to them.
+					for _, n := range v.serving[value] {
+						if within(elOf[n], end.el) {
+							found[ev.Path] = append(found[ev.Path], n)
+						}
+					}
+				}
+				if fa := byPath[ev.Path].Facts; fa != nil && kind != "import" && len(found[ev.Path]) == 0 {
+					// The declarations holding the lines the facts place the cited fact on.
+					for _, l := range fa.RefLines(kind, value) {
+						if n := enclosing(byFile[ev.Path], l); n != "" {
+							found[ev.Path] = append(found[ev.Path], n)
+						}
+					}
+				}
 				if lib, ok := strings.CutPrefix(ev.Fact, "import:"); ok {
 					for _, s := range byFile[ev.Path] {
 						if usesLib(v.libs[s.id], lib) {
@@ -344,8 +366,23 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 }
 
 // inLines returns the declarations a line range ("12" or "12-40") points at: the innermost one holding the whole
-// range, or else every outermost one the range overlaps.
+// range, or else every outermost one the range overlaps; failing those, the top-level code that holds it.
 func inLines(syms []symRef, lines string) []string {
+	var code, top []symRef
+	for _, r := range syms {
+		if r.sym.Kind == "module" {
+			top = append(top, r)
+		} else {
+			code = append(code, r)
+		}
+	}
+	if out := inLinesOf(code, lines); out != nil {
+		return out
+	}
+	return inLinesOf(top, lines) // code that runs when the file loads
+}
+
+func inLinesOf(syms []symRef, lines string) []string {
 	if lines == "" {
 		return nil
 	}
@@ -425,24 +462,54 @@ func (v *View) addTexts(desc *describe.Store, byPath map[string]*facts.File) {
 }
 
 // notShown keeps the links from facts that the index links don't already show: a gRPC client whose file makes
-// no indexed gRPC call into the serving file, and an import whose file makes no indexed call or use of the
-// imported file.
+// no indexed gRPC call to that service, and an import whose file makes no indexed call or use of the imported file.
 func notShown(facts, index []CodeLink) []CodeLink {
 	seen := map[string]bool{}
 	for _, l := range index {
-		k := codeFile(l.From) + "\x00" + codeFile(l.To)
-		if l.Kind == "rpc" {
-			k += "\x00rpc"
+		if l.Kind != "rpc" { // a call over the network isn't an in-process use
+			seen[codeFile(l.From)+"\x00"+codeFile(l.To)] = true
 		}
-		seen[k] = true
+		if l.Kind == "rpc" && len(l.Labels) > 0 {
+			svc, _, _ := strings.Cut(l.Labels[0], ".")
+			seen[codeFile(l.From)+"\x00rpc\x00"+svc] = true
+		}
 	}
 	var out []CodeLink
 	for _, l := range facts {
-		k := codeFile(l.From) + "\x00" + codeFile(l.To)
-		if l.Kind == "grpc" && seen[k+"\x00rpc"] || l.Kind == "import" && seen[k] {
+		if l.Kind == "grpc" && len(l.Labels) > 0 && seen[codeFile(l.From)+"\x00rpc\x00"+l.Labels[0]] {
+			continue
+		}
+		if l.Kind == "import" && seen[codeFile(l.From)+"\x00"+codeFile(l.To)] {
 			continue
 		}
 		out = append(out, l)
+	}
+	return out
+}
+
+// servingNodes finds, for each gRPC service, the declarations that serve it, from the index's rpc links: the type
+// whose methods serve its rpcs, or the function itself when it isn't a method (a Node handler).
+func (v *View) servingNodes() map[string][]string {
+	byID := map[string]*Code{}
+	for i := range v.Code {
+		byID[v.Code[i].ID] = &v.Code[i]
+	}
+	out := map[string][]string{}
+	for _, l := range v.CodeLinks {
+		if l.Kind != "rpc" || len(l.Labels) == 0 || byID[l.To] == nil {
+			continue
+		}
+		svc, _, _ := strings.Cut(l.Labels[0], ".")
+		n := l.To
+		if p := byID[byID[n].Parent]; p != nil && p.Kind == "symbol" && (p.Decl == "type" || p.Decl == "class") {
+			n = p.ID
+		}
+		if !slices.Contains(out[svc], n) {
+			out[svc] = append(out[svc], n)
+		}
+	}
+	for _, ns := range out {
+		sort.Strings(ns)
 	}
 	return out
 }
@@ -692,15 +759,27 @@ func (v *View) factLinks(snap *facts.Snapshot, owners map[string]model.Owner, by
 		return best
 	}
 
-	// gRPC: what serves each service (non-generated code only).
+	// gRPC: what serves each service (non-generated code only): what the index says serves it, else the type
+	// declared on a line the facts say serves it, else the file.
 	servers := map[string][]string{}
 	for _, f := range snap.Files {
 		if f.Facts == nil || f.Facts.Generated || owners[f.Path].Element == "" {
 			continue
 		}
 		for _, r := range f.Facts.Refs {
-			if r.Kind == "grpc-serves" {
-				servers[r.Value] = append(servers[r.Value], at(f.Path, r.Line, true, "type", "class"))
+			if r.Kind != "grpc-serves" {
+				continue
+			}
+			nodes := v.serving[r.Value]
+			if len(nodes) == 0 {
+				for _, l := range r.Lines {
+					nodes = append(nodes, at(f.Path, l, true, "type", "class"))
+				}
+			}
+			for _, n := range nodes {
+				if !slices.Contains(servers[r.Value], n) {
+					servers[r.Value] = append(servers[r.Value], n)
+				}
 			}
 		}
 	}
@@ -737,8 +816,14 @@ func (v *View) factLinks(snap *facts.Snapshot, owners map[string]model.Owner, by
 		self := "f:" + f.Path
 		for _, r := range f.Facts.Refs {
 			if r.Kind == "grpc-calls" {
-				for _, s := range servers[r.Value] {
-					link(at(f.Path, r.Line, false, "func", "method"), s, "grpc", r.Value)
+				for _, l := range r.Lines {
+					from := at(f.Path, l, false, "func", "method")
+					if !strings.HasPrefix(from, "s:") {
+						from = cmp.Or(enclosing(byFile[f.Path], l), from) // code that runs when the file loads
+					}
+					for _, s := range servers[r.Value] {
+						link(from, s, "grpc", r.Value)
+					}
 				}
 			}
 		}

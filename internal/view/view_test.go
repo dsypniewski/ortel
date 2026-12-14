@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,6 +68,17 @@ func TestBuild(t *testing.T) {
 	r := view.Build(&m2, snap, view.Project{Name: "shop"}, "", nil, nil).Relations[0]
 	if !reflect.DeepEqual(r.FromCode, []string{"s:src/frontend/main.go#mustMapEnv"}) || !reflect.DeepEqual(r.ToCode, []string{"f:protos/shop.proto", "s:src/cart/src/CartService.cs#CartService"}) {
 		t.Errorf("relation ends: from %v, to %v", r.FromCode, r.ToCode)
+	}
+	// A cited fact the facts place on a line starts the arrow at the declaration holding it (env-read:REDIS_ADDR
+	// is read inside CartService), and cited lines outside every function land on the top-level code.
+	snap2 := *snap
+	snap2.Files = append(slices.Clone(snap.Files), facts.File{Path: "src/frontend/boot.py", Facts: &facts.Facts{Lang: "python", Symbols: []facts.Symbol{
+		{Kind: "module", Name: "(top level)", Line: 2, End: 3}, {Kind: "func", Name: "run", Line: 5, End: 7}}}})
+	m2.Relations = []model.Relation{{From: "shop.frontend", To: "shop.cart", Kind: "calls", Evidence: []model.Evidence{
+		{Path: "src/frontend/boot.py", Lines: "3"}, {Path: "src/cart/src/CartService.cs", Fact: "env-read:REDIS_ADDR"}}}}
+	r = view.Build(&m2, &snap2, view.Project{Name: "shop"}, "", nil, nil).Relations[0]
+	if !reflect.DeepEqual(r.FromCode, []string{"s:src/frontend/boot.py#(top level)"}) || !reflect.DeepEqual(r.ToCode, []string{"s:src/cart/src/CartService.cs#CartService"}) {
+		t.Errorf("relation ends from fact lines: from %v, to %v", r.FromCode, r.ToCode)
 	}
 	fe := el["shop.frontend"]
 	if fe.Files != 5 || fe.Langs["go"] == 0 || !strings.Contains(strings.Join(fe.Calls, ","), "CartService") || len(fe.Routes) == 0 || len(fe.Env) == 0 {
@@ -286,7 +298,8 @@ func TestIndexLinks(t *testing.T) {
 	main, env := line("s:src/frontend/main.go#main"), line("s:src/frontend/main.go#mustMapEnv")
 	// Two types in a file of the cart, for the class hierarchy.
 	snap.Files = append(snap.Files, facts.File{Path: "src/cart/src/Store.cs", Facts: &facts.Facts{Lang: "csharp", Symbols: []facts.Symbol{
-		{Kind: "interface", Name: "IStore", Line: 3, End: 5}, {Kind: "class", Name: "RedisStore", Line: 7, End: 10}}}})
+		{Kind: "interface", Name: "IStore", Line: 3, End: 5}, {Kind: "class", Name: "RedisStore", Line: 7, End: 10},
+		{Kind: "method", Name: "RedisStore.GetCart", Line: 8, End: 9}}}})
 	sub := view.Code{ID: "s:src/cart/src/Store.cs#RedisStore", Path: "src/cart/src/Store.cs", Line: 7, Decl: "class"}
 	sup := view.Code{ID: "s:src/cart/src/Store.cs#IStore", Path: "src/cart/src/Store.cs", Line: 3, Decl: "interface"}
 	subAt, supAt := index.Loc{File: sub.Path, Line: sub.Line}, index.Loc{File: sup.Path, Line: sup.Line}
@@ -300,6 +313,7 @@ func TestIndexLinks(t *testing.T) {
 			{From: at(main), To: at(env), Kind: "call", Via: "interface", Label: "mustMapEnv"},
 			{From: at(main), To: at(env), Kind: "call", Label: "mustMapEnv"},
 			{From: at(env), To: index.Loc{File: "src/frontend/genproto/shop.pb.go", Line: 3}, Kind: "call", Label: "X"},
+			{From: at(main), To: index.Loc{File: "src/cart/src/Store.cs", Line: 8}, Kind: "rpc", Label: "CartService.GetCart"},
 		},
 		Supers: []index.Super{{From: subAt, To: &supAt, Label: "Base"}, {From: subAt, Label: "io.Writer"}},
 		Uses:   []index.Use{{At: at(env), Lib: "cloud.google.com/go/profiler", Names: []string{"cloud.google.com/go", "cloud.google.com/go/profiler"}}},
@@ -307,9 +321,22 @@ func TestIndexLinks(t *testing.T) {
 	// A relation whose evidence cites an import starts at the declarations that use the library.
 	m.Relations = append(m.Relations, model.Relation{From: "shop.frontend", To: "shop.cart", Kind: "uses",
 		Evidence: []model.Evidence{{Path: "src/frontend/main.go", Fact: "import:cloud.google.com/go/profiler"}}})
+	// A relation whose evidence cites a gRPC server starts at the type whose methods serve the service, wherever
+	// the index found it.
+	m.Relations = append(m.Relations, model.Relation{From: "shop.cart", To: "shop.frontend", Kind: "exposes",
+		Evidence: []model.Evidence{{Path: "src/cart/src/CartService.cs", Fact: "grpc-serves:CartService"}}})
 	v := view.Build(m, snap, view.Project{Name: "shop"}, "", g, nil)
-	if r := v.Relations[len(v.Relations)-1]; !reflect.DeepEqual(r.FromCode, []string{"s:src/frontend/main.go#mustMapEnv"}) {
+	if r := v.Relations[len(v.Relations)-2]; !reflect.DeepEqual(r.FromCode, []string{"s:src/frontend/main.go#mustMapEnv"}) {
 		t.Errorf("relation from an import: %v", r.FromCode)
+	}
+	if r := v.Relations[len(v.Relations)-1]; !reflect.DeepEqual(r.FromCode, []string{"s:src/cart/src/Store.cs#RedisStore"}) {
+		t.Errorf("relation from a gRPC server: %v", r.FromCode)
+	}
+	// The facts' gRPC client in main.go adds nothing: the index already follows main.go's calls to CartService.
+	for _, l := range v.CodeLinks {
+		if l.Kind == "grpc" && strings.HasPrefix(l.From, "s:src/frontend/main.go") {
+			t.Errorf("facts gRPC link repeats an rpc link: %+v", l)
+		}
 	}
 	for _, c := range v.Code {
 		if c.ID == "s:src/frontend/main.go#mustMapEnv" && !reflect.DeepEqual(c.Libs, []string{"cloud.google.com/go/profiler"}) {

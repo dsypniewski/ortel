@@ -78,7 +78,7 @@ func TestGo(t *testing.T) {
 	eq(t, "env", refs(f, "env-read"), []string{"CART_SERVICE_ADDR", "CHECKOUT_SERVICE_ADDR", "PORT"})
 	eq(t, "calls", refs(f, "grpc-calls"), []string{"CartService"})
 	for _, r := range f.Refs {
-		if r.Kind == "grpc-calls" && r.Line != 13 {
+		if r.Kind == "grpc-calls" && !slices.Equal(r.Lines, []int{13}) {
 			t.Errorf("gRPC client line: %+v", r)
 		}
 	}
@@ -129,7 +129,7 @@ func TestOtherLanguages(t *testing.T) {
 		t.Errorf("python refs: %+v", py.Refs)
 	}
 	for _, r := range py.Refs {
-		if r.Kind == "grpc-calls" && r.Line != 7 || r.Kind == "grpc-serves" && r.Line != 6 {
+		if r.Kind == "grpc-calls" && !slices.Equal(r.Lines, []int{7}) || r.Kind == "grpc-serves" && !slices.Equal(r.Lines, []int{6}) {
 			t.Errorf("python gRPC line: %+v", r)
 		}
 	}

@@ -41,10 +41,12 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
 - **UI-16** *(done, user)* Card headers stand out clearly from the background and from the card's body, both open
   and closed.
 - **UI-17** *(done, user)* Clicking a card, including the body of an open card, selects it and shows its page.
-- **UI-18** *(done, user)* Declarations with a special role carry an icon: where the program starts (main), what
-  runs when a package loads (init), constructors, and tests. Each icon has a name for screen readers and a
-  tooltip, and the overview explains them.
+- **UI-18** *(done, user)* Declarations with a special role carry an icon: where the program starts (main, and
+  Python's `__main__` block), what runs when a package loads (init), constructors, and tests. Each icon has a name
+  for screen readers and a tooltip, and the overview explains them.
 - **UI-19** *(done, user)* A card's tooltip is its description.
+- **UI-50** *(done)* Each file's code that runs when it loads has its own card, named "(top level)" (kind
+  "top-level code"), next to its functions and classes.
 
 ## Arrows
 
