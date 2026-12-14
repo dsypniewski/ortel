@@ -70,6 +70,8 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
 - **UI-52** *(done, user)* A gRPC call is drawn from the caller to the rpc card, then from the rpc card to the
   method handling it ("handled by"). An rpc's page lists who calls it and what handles it; a handler's page lists
   the rpcs it handles.
+- **UI-53** *(done, user)* HTTP routes are cards in the interface that serves them, named by method and path and
+  the file they are registered in; calls to them and their handlers are drawn like gRPC ones.
 - **UI-27** *(done)* Clicking an arrow lists what it stands for.
 
 ## Highlighting

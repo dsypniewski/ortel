@@ -639,7 +639,7 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   and file paths. Declarations with a special role carry an icon: where the program starts (main, and Python's
   `if __name__ == "__main__":` block), what runs when a package loads (Go's init), constructors (Python's __init__,
   Java, C# and JavaScript constructors) and tests (`view.Role`).
-- The code extractors (go@7, js@6, ts@6, python@6, java@6, csharp@6) record each declaration with its first and
+- The code extractors (go@8, js@6, ts@6, python@7, java@6, csharp@6) record each declaration with its first and
   last line (JavaScript's end where their braces close, and its class methods are declarations too; Java and C#
   constructors are methods), every line of each gRPC client and server, environment variable read and HTTP route,
   the function a Node server binds to each rpc (`grpc-handler`), and nothing about calls.
@@ -684,7 +684,11 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   name, which is how those languages bind it. Only services the .proto files declare count. When the rpc has a card
   in the element exposing its service, the view splits the link there: `rpc` from the caller to the rpc card and
   `handles` from the rpc card to the handler; the calling relation stands for the first and the `exposes` relation
-  for the second, drawn from the rpc to the handler, so the contract sits between the two services. The class hierarchy comes
+  for the second, drawn from the rpc to the handler, so the contract sits between the two services. HTTP routes work
+  the same way: the facts record each route's methods and the handler it names (`http-handler`), the index resolves
+  that name on the registration line (or, for a decorator, the function defined just below it) into
+  `index.Route`, each route is a card in the interface its element exposes over HTTP with a `handles` link to its
+  handler, and client calls to literal paths (`http-calls`) are linked to the route that takes them. The class hierarchy comes
   from the same indexes: each type's implementation relationships become `extends` or `implements` links when both
   types are drawn, and the type's `supers` list names every supertype, including those in libraries and generated
   code. Services that load their protos at run time (Node's @grpc/proto-loader) are followed through the handlers

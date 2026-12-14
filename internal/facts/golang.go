@@ -11,7 +11,7 @@ import (
 )
 
 var goExtractor = &Extractor{
-	ID: "go", Version: 7,
+	ID: "go", Version: 8,
 	Match:   func(p string) bool { return ext(p) == ".go" },
 	Extract: extractGo,
 }
@@ -49,12 +49,24 @@ func extractGo(src []byte) Facts {
 		return f
 	}
 	goDecls(&f, fset, file)
+	methods := map[*ast.CallExpr][]string{} // r.HandleFunc(…) -> the methods its .Methods(…) names
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
 			return true
 		}
 		name := calleeName(call.Fun)
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && name == "Methods" {
+			if inner, ok := sel.X.(*ast.CallExpr); ok {
+				for _, a := range call.Args {
+					if s, ok := stringLit(a); ok {
+						methods[inner] = append(methods[inner], strings.ToUpper(s))
+					} else if m, ok := a.(*ast.SelectorExpr); ok && strings.HasPrefix(m.Sel.Name, "Method") {
+						methods[inner] = append(methods[inner], strings.ToUpper(strings.TrimPrefix(m.Sel.Name, "Method")))
+					}
+				}
+			}
+		}
 		switch {
 		case name == "Getenv" || name == "LookupEnv" || strings.Contains(strings.ToLower(name), "env"):
 			// os.Getenv("X"), os.LookupEnv("X"), and helpers such as mustMapEnv(&v, "X").
@@ -71,7 +83,15 @@ func extractGo(src []byte) Facts {
 		case name == "HandleFunc" || name == "Handle" || name == "Path" || name == "PathPrefix":
 			if len(call.Args) > 0 {
 				if s, ok := routeLit(call.Args[0]); ok && strings.HasPrefix(s, "/") {
-					f.refAt("http-route", s, fset.Position(call.Pos()).Line)
+					line := fset.Position(call.Pos()).Line
+					f.refAt("http-route", s, line)
+					// The route with its methods, and the function named as its handler (none for a function
+					// literal or a wrapped handler).
+					handler := ""
+					if len(call.Args) > 1 && (name == "HandleFunc" || name == "Handle") {
+						handler = calleeName(call.Args[1])
+					}
+					f.refAt("http-handler", routeKey(methods[call], s)+"="+handler, line)
 				}
 			}
 		}
@@ -85,6 +105,14 @@ func extractGo(src []byte) Facts {
 var envNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,}$`)
 
 // routeLit reads a route path: a string literal, or prefix + "literal" (baseURL+"/cart"), recorded as the literal.
+// routeKey names a route by its methods and path, "GET,HEAD /cart", or by its path alone when it takes any method.
+func routeKey(methods []string, path string) string {
+	if len(methods) == 0 {
+		return path
+	}
+	return strings.Join(methods, ",") + " " + path
+}
+
 func routeLit(e ast.Expr) (string, bool) {
 	if s, ok := stringLit(e); ok {
 		return s, true

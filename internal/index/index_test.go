@@ -231,7 +231,10 @@ func TestNodeHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := file("app/server.js", "javascript")
-	srv.Facts.Refs = []facts.Ref{{Kind: "grpc-handler", Value: "CurrencyService.convert=convert", Lines: []int{15}}}
+	srv.Facts.Refs = []facts.Ref{{Kind: "grpc-handler", Value: "CurrencyService.convert=convert", Lines: []int{15}},
+		// An HTTP route naming its handler on its line, and a decorated one defining it just below.
+		{Kind: "http-handler", Value: "GET /x=convert", Lines: []int{15}}, {Kind: "http-handler", Value: "POST /=main", Lines: []int{12}},
+		{Kind: "http-handler", Value: "GET /y=nothing", Lines: []int{15}}}
 	snap := &facts.Snapshot{Commit: "c1", Files: []facts.File{
 		file("app/main.go", "go"), srv,
 		file("protos/shop.proto", "proto", facts.Symbol{Kind: "proto-rpc", Name: "CurrencyService.Convert"}),
@@ -249,6 +252,13 @@ func TestNodeHandlers(t *testing.T) {
 	want := []index.Link{{From: index.Loc{File: "app/main.go", Line: 1}, To: index.Loc{File: "app/server.js", Line: 10}, Kind: "rpc", Label: "CurrencyService.Convert"}}
 	if !reflect.DeepEqual(rpc, want) {
 		t.Errorf("rpc links: %+v", rpc)
+	}
+	wantRoutes := []index.Route{
+		{At: index.Loc{File: "app/server.js", Line: 12}, Key: "POST /", Handler: index.Loc{File: "app/server.js", Line: 14}},
+		{At: index.Loc{File: "app/server.js", Line: 15}, Key: "GET /x", Handler: index.Loc{File: "app/server.js", Line: 10}},
+	}
+	if !reflect.DeepEqual(g.Routes, wantRoutes) {
+		t.Errorf("routes: %+v", g.Routes)
 	}
 	if len(g.Uses) != 1 || g.Uses[0].Lib != "pino" || !g.Uses[0].Top || g.Uses[0].At != (index.Loc{File: "app/server.js", Line: 2}) {
 		t.Errorf("uses: %+v", g.Uses)

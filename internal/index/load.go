@@ -1,6 +1,7 @@
 package index
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"path"
@@ -29,6 +30,13 @@ type Link struct {
 	Label    string // what is called: the callee's name, or Service.Method for rpc
 }
 
+// Route is an HTTP route registered in the code and the function the index resolves its handler to.
+type Route struct {
+	At      Loc    // where the route is registered (the facts' http-handler line)
+	Key     string // its methods and path, "GET,HEAD /cart"
+	Handler Loc    // the function handling it
+}
+
 // Super is a type a type of the repository extends or implements, as the index records it.
 type Super struct {
 	From  Loc  // the subtype
@@ -48,6 +56,7 @@ type Use struct {
 type Graph struct {
 	Manifest *Manifest
 	Links    []Link
+	Routes   []Route
 	Supers   []Super
 	Uses     []Use
 }
@@ -99,11 +108,21 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 	rpcs := map[string]string{}    // service.lower(method) -> Service.Method, from the proto files
 	type handler struct{ key, name string }
 	handlers := map[string]map[int][]handler{} // file -> line -> the rpcs a Node server binds there (addService)
+	routes := map[string]map[int][]handler{}   // file -> line -> the HTTP routes registered there, with their handler
 	for _, f := range snap.Files {
 		if f.Facts == nil {
 			continue
 		}
 		for _, r := range f.Facts.Refs {
+			if key, fn, ok := strings.Cut(r.Value, "="); r.Kind == "http-handler" && ok && fn != "" {
+				if routes[f.Path] == nil {
+					routes[f.Path] = map[int][]handler{}
+				}
+				for _, l := range r.Lines {
+					routes[f.Path][l] = append(routes[f.Path][l], handler{key, fn})
+				}
+				continue
+			}
 			rpc, fn, ok := strings.Cut(r.Value, "=")
 			if r.Kind != "grpc-handler" || !ok {
 				continue
@@ -275,6 +294,36 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 	}
 
 	g := &Graph{Manifest: m}
+	// HTTP routes name their handler on the line that registers them (r.HandleFunc("/cart", svc.viewCart)), or,
+	// for a decorator (@app.route), define it within the next few lines: the handler is what the index resolves
+	// that name to there.
+	bound := map[string]bool{}
+	bind := func(file string, line int, h handler, sym string) {
+		if d, ok := defs[sym]; ok && name(sym) == h.name && !bound[file+"\x00"+h.key] {
+			bound[file+"\x00"+h.key] = true
+			g.Routes = append(g.Routes, Route{At: Loc{file, line}, Key: h.key, Handler: d.loc})
+		}
+	}
+	for _, r := range outside {
+		l := int(r.at.Start.Line) + 1
+		for _, h := range routes[r.file][l] {
+			bind(r.file, l, h, r.sym)
+		}
+	}
+	for file, byLine := range routes {
+		for line, hs := range byLine {
+			for _, h := range hs {
+				for _, d := range docDefs[file] {
+					if d.loc.Line > line && d.loc.Line <= line+5 {
+						bind(file, line, h, d.sym)
+					}
+				}
+			}
+		}
+	}
+	slices.SortFunc(g.Routes, func(a, b Route) int {
+		return cmp.Or(strings.Compare(a.At.File, b.At.File), a.At.Line-b.At.Line, strings.Compare(a.Key, b.Key))
+	})
 	seen := map[string]bool{}
 	add := func(from def, toSym, kind, via, label string) {
 		to, ok := defs[toSym]

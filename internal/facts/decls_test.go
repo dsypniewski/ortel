@@ -216,3 +216,28 @@ env:
 		}
 	}
 }
+
+// Routes carry their methods and the function named as their handler; Python client calls to a path are recorded.
+func TestHTTPHandlers(t *testing.T) {
+	goSrc := "package main\n\nfunc main() {\n\tr := mux.NewRouter()\n\tr.HandleFunc(base+\"/cart\", svc.viewCart).Methods(http.MethodGet, http.MethodHead)\n\tr.HandleFunc(\"/cart\", svc.addToCart).Methods(\"post\")\n\tr.HandleFunc(\"/_healthz\", func(w http.ResponseWriter, _ *http.Request) {})\n\tr.PathPrefix(\"/static/\").Handler(fs)\n}\n"
+	pySrc := "app = Flask(__name__)\n\n@app.route(\"/\", methods=['POST'])\n@login_required\ndef talk():\n    pass\n\n@app.get('/items')\nasync def items():\n    pass\n\ndef task(l):\n    l.client.get(\"/cart\")\n    l.client.post('/cart/empty', {})\n"
+	refsOf := func(f Facts, kind string) string {
+		var out []string
+		for _, r := range f.Refs {
+			if r.Kind == kind {
+				out = append(out, r.Value+"@"+itoa(r.Lines[0]))
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	if got, want := refsOf(extractGo([]byte(goSrc)), "http-handler"), "/_healthz=@7, /static/=@8, GET,HEAD /cart=viewCart@5, POST /cart=addToCart@6"; got != want {
+		t.Errorf("go:\n got  %s\n want %s", got, want)
+	}
+	py := extractPython([]byte(pySrc))
+	if got, want := refsOf(py, "http-handler"), "GET /items=items@8, POST /=talk@3"; got != want {
+		t.Errorf("python handlers:\n got  %s\n want %s", got, want)
+	}
+	if got, want := refsOf(py, "http-calls"), "GET /cart@13, POST /cart/empty@14"; got != want {
+		t.Errorf("python calls:\n got  %s\n want %s", got, want)
+	}
+}

@@ -2,6 +2,7 @@ package view
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -170,6 +171,17 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 		}
 		add(from, to, l.Kind, l.Label, l.Via)
 	}
+	// Each HTTP route card to the function handling it.
+	cards := map[string]string{}
+	for _, rt := range v.routes {
+		cards[rt.file+"#"+rt.key] = rt.id
+	}
+	for _, r := range g.Routes {
+		// A handler Ortel doesn't show on its own (a function nested in another) is in the declaration holding it.
+		if card, to := cards[r.At.File+"#"+r.Key], cmp.Or(node(r.Handler), enclosing(byFile[r.Handler.File], r.Handler.Line)); card != "" && to != "" {
+			add(card, to, "handles", r.Key, "")
+		}
+	}
 	// The class hierarchy: an extends or implements link where both types are nodes, and every supertype's name
 	// on the subtype, so the ones declared elsewhere (libraries, generated code) can be listed.
 	types := []string{"type", "class", "interface"}
@@ -306,4 +318,97 @@ func grpcHomes(m *model.Map, parent func(string) string, owners map[string]model
 		}
 	}
 	return homes
+}
+
+// route is an HTTP route card: a route the code registers, shown in the element that exposes it.
+type route struct {
+	id, el    string
+	file, key string // key: methods and path, "GET,HEAD /cart", or the path alone
+	path      string
+}
+
+// addRoutes adds a card for each HTTP route an element registers to the interface it exposes over HTTP (an
+// exposes relation whose protocol is HTTP), named by its methods and path.
+func (v *View) addRoutes(m *model.Map, parent func(string) string, owners map[string]model.Owner, byPath map[string]*facts.File) {
+	within := func(el, anc string) bool {
+		for ; el != ""; el = parent(el) {
+			if el == anc {
+				return true
+			}
+		}
+		return false
+	}
+	paths := slices.Sorted(maps.Keys(byPath))
+	seen := map[string]bool{}
+	for _, r := range m.Relations {
+		if r.Kind != "exposes" || !strings.HasPrefix(strings.ToLower(r.Protocol), "http") {
+			continue
+		}
+		for _, p := range paths {
+			fa := byPath[p].Facts
+			if fa == nil || fa.Generated || !within(owners[p].Element, r.From) || facts.IsTestFile(p) {
+				continue
+			}
+			keys := map[string]int{}
+			for _, ref := range fa.Refs {
+				if key, _, ok := strings.Cut(ref.Value, "="); ref.Kind == "http-handler" && ok && len(ref.Lines) > 0 {
+					keys[key] = ref.Lines[0]
+				}
+			}
+			if len(keys) == 0 { // languages that don't record handlers: the paths alone
+				for _, ref := range fa.Refs {
+					if ref.Kind == "http-route" && len(ref.Lines) > 0 {
+						keys[ref.Value] = ref.Lines[0]
+					}
+				}
+			}
+			for _, key := range slices.Sorted(maps.Keys(keys)) {
+				id := "s:" + p + "#" + key
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				path := key
+				if _, after, ok := strings.Cut(key, " "); ok {
+					path = after
+				}
+				v.Code = append(v.Code, Code{ID: id, Parent: r.To, Element: r.To, Kind: "symbol", Name: strings.ReplaceAll(key, ",", ", "), Path: p, Decl: "http-route", Line: keys[key]})
+				v.routes = append(v.routes, route{id: id, el: r.To, file: p, key: key, path: path})
+			}
+		}
+	}
+}
+
+// routeMatches reports whether an HTTP call ("GET /product/") is one a route takes ("GET,HEAD /product/{id}"):
+// the same method (when the route names methods) and the same path, where a {variable} takes any one segment and
+// a call path ending in "/" (a prefix the code adds to) takes one segment more.
+func routeMatches(route, call string) bool {
+	split := func(k string) ([]string, string) {
+		if m, p, ok := strings.Cut(k, " "); ok {
+			return strings.Split(m, ","), p
+		}
+		return nil, k
+	}
+	rm, rp := split(route)
+	cm, cp := split(call)
+	if len(rm) > 0 && len(cm) > 0 && !slices.Contains(rm, cm[0]) {
+		return false
+	}
+	rs := strings.Split(strings.Trim(rp, "/"), "/")
+	cs := strings.Split(strings.Trim(cp, "/"), "/")
+	if strings.HasSuffix(cp, "/") && cp != "/" {
+		cs = append(cs, "*")
+	}
+	if len(rs) != len(cs) {
+		return false
+	}
+	for i := range rs {
+		variable := strings.HasPrefix(rs[i], "{") && strings.HasSuffix(rs[i], "}")
+		switch {
+		case variable && cs[i] != "":
+		case cs[i] == "*" || rs[i] != cs[i]:
+			return false
+		}
+	}
+	return true
 }

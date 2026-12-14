@@ -72,6 +72,8 @@ var (
 		"grpc-calls",   // the code creates a client for this gRPC service
 		"grpc-handler", // Service.rpc=handler: a Node server binds this function to this rpc (addService)
 		"http-route",   // the code registers this HTTP path
+		"http-handler", // "GET,HEAD /cart=handler": a route with its methods and the function named as its handler
+		"http-calls",   // "GET /cart": the code calls this path of an HTTP server
 		"image",        // a deployment runs this container image
 		"base-image",   // a Dockerfile builds FROM this image
 		"port",         // a port that is exposed or listened on

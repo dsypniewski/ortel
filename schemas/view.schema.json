@@ -141,6 +141,7 @@
               "call",
               "rpc",
               "handles",
+              "http",
               "extends",
               "implements"
             ]
@@ -409,6 +410,7 @@
             "module",
             "proto-service",
             "proto-rpc",
+            "http-route",
             "tf-resource",
             "tf-data",
             "tf-module",

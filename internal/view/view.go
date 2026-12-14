@@ -38,6 +38,8 @@ type View struct {
 	symIDs  []symRef            // declaration nodes in the order they were added, for indexLinks
 	serving map[string][]string // gRPC service -> the declarations serving it
 	homes   map[string]string   // "<proto path>#<service>" -> the element that exposes it, for the copy shown there
+	routes  []route             // HTTP route cards, in the elements exposing them
+	parent  func(string) string // an element's parent
 	libs    map[string][]string // declaration node -> every name of the libraries it uses (index.Use.Names)
 }
 
@@ -87,7 +89,7 @@ type CodeSymbol struct {
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // call, rpc, handles, extends, implements (index); grpc, import (facts)
+	Kind   string   `json:"kind"` // call, rpc, handles, extends, implements (index); grpc, http, import (facts)
 	Labels []string `json:"labels"`
 	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
 	By     string   `json:"by"`            // index or facts
@@ -200,6 +202,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 		v.Elements = append(v.Elements, Element{Element: e})
 	}
 	parent := func(id string) string { return m.Elements[idx[id]].Parent }
+	v.parent = parent
 
 	// What each element's own files say.
 	type agg struct{ serves, calls, env, routes map[string]bool }
@@ -261,6 +264,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 
 	v.homes = grpcHomes(m, parent, owners, byPath)
 	inDir := v.buildCode(m, paths, owners, byPath)
+	v.addRoutes(m, parent, owners, byPath)
 	if calls != nil {
 		v.CodeLinks = v.indexLinks(calls)
 		v.Index = &IndexStatus{Units: []IndexUnit{}}
@@ -372,10 +376,17 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 				}
 			}
 			if len(nodes) == 0 {
-				// An end the evidence cites nothing in, such as the API a service exposes: the definition of the
-				// gRPC service a cited server or client names, when it sits inside that end.
+				// An end the evidence cites nothing in, such as the API a service exposes: the card of the HTTP
+				// route or gRPC service a cited fact names, when it sits inside that end.
 				for _, ev := range r.Evidence {
 					kind, value, _ := strings.Cut(ev.Fact, ":")
+					if kind == "http-route" {
+						for _, rt := range v.routes {
+							if rt.path == value && within(rt.el, end.el) && !slices.Contains(nodes, rt.id) {
+								nodes = append(nodes, rt.id)
+							}
+						}
+					}
 					if kind != "grpc-serves" && kind != "grpc-calls" {
 						continue
 					}
@@ -386,10 +397,32 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 					}
 				}
 			}
+			if len(nodes) == 0 && strings.HasPrefix(strings.ToLower(r.Protocol), "http") {
+				// Over HTTP to an element with a single route: that route.
+				var in []string
+				for _, rt := range v.routes {
+					if within(rt.el, end.el) {
+						in = append(in, rt.id)
+					}
+				}
+				if len(in) == 1 {
+					nodes = in
+				}
+			}
 			sort.Strings(nodes)
 			*end.out = nodes
 		}
 	}
+}
+
+// within reports whether element el is anc or inside it.
+func (v *View) within(el, anc string) bool {
+	for ; el != ""; el = v.parent(el) {
+		if el == anc {
+			return true
+		}
+	}
+	return false
 }
 
 // inLines returns the declarations a line range ("12" or "12-40") points at: the innermost one holding the whole
@@ -864,6 +897,20 @@ func (v *View) factLinks(snap *facts.Snapshot, owners map[string]model.Owner, by
 		}
 		self := "f:" + f.Path
 		for _, r := range f.Facts.Refs {
+			if r.Kind == "http-calls" {
+				// A call to a path of an HTTP server another element exposes: to the route that takes it.
+				for _, l := range r.Lines {
+					from := at(f.Path, l, false, "func", "method")
+					if !strings.HasPrefix(from, "s:") {
+						from = cmp.Or(enclosing(byFile[f.Path], l), from)
+					}
+					for _, rt := range v.routes {
+						if !v.within(rt.el, owners[f.Path].Element) && routeMatches(rt.key, r.Value) {
+							link(from, rt.id, "http", r.Value)
+						}
+					}
+				}
+			}
 			if r.Kind == "grpc-calls" {
 				for _, l := range r.Lines {
 					from := at(f.Path, l, false, "func", "method")

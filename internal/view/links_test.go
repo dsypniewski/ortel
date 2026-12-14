@@ -29,3 +29,25 @@ func TestNotShown(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestRouteMatches(t *testing.T) {
+	for _, c := range []struct {
+		route, call string
+		want        bool
+	}{
+		{"GET,HEAD /cart", "GET /cart", true},
+		{"POST /cart", "GET /cart", false},
+		{"/cart", "POST /cart", true},
+		{"GET,HEAD /product/{id}", "GET /product/", true},
+		{"GET,HEAD /product/{id}", "GET /product/OLJCESPC7Z", true},
+		{"GET,HEAD /product/{id}", "GET /product", false},
+		{"GET /", "GET /", true},
+		{"GET /", "GET /cart", false},
+		{"POST /cart/empty", "POST /cart/empty", true},
+		{"POST /cart", "POST /cart/empty", false},
+	} {
+		if got := routeMatches(c.route, c.call); got != c.want {
+			t.Errorf("routeMatches(%q, %q) = %v", c.route, c.call, got)
+		}
+	}
+}

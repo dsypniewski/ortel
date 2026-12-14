@@ -115,6 +115,32 @@ func TestBuild(t *testing.T) {
 	if c := code["f:protos/shop.proto"]; c.Parent != "o:shop" {
 		t.Errorf("a .proto file is one of the other files: %+v", c)
 	}
+	// HTTP routes: a card for each route in the interface the frontend exposes over HTTP, and a call to a path from
+	// another element ends at the route that takes it.
+	m4 := *m
+	m4.Elements = append(slices.Clone(m.Elements), model.Element{ID: "shop.frontend.web", Kind: model.Interface, Parent: "shop.frontend", Name: "Web", Summary: "Pages.", Evidence: []model.Evidence{{Path: "README.md"}}})
+	m4.Relations = []model.Relation{{From: "shop.frontend", To: "shop.frontend.web", Kind: "exposes", Protocol: "http", Evidence: []model.Evidence{{Path: "src/frontend/main.go", Fact: "http-route:/cart"}}}}
+	snap4 := *snap
+	snap4.Files = append(slices.Clone(snap.Files), facts.File{Path: "src/cart/load.py", Facts: &facts.Facts{Lang: "python",
+		Symbols: []facts.Symbol{{Kind: "func", Name: "task", Line: 1, End: 3}}, Refs: []facts.Ref{{Kind: "http-calls", Value: "GET /cart", Lines: []int{2}}}}})
+	v4 := view.Build(&m4, &snap4, view.Project{Name: "shop"}, "", nil, nil)
+	var routes []string
+	for _, c := range v4.Code {
+		if c.Decl == "http-route" && c.Parent == "shop.frontend.web" {
+			routes = append(routes, c.ID)
+		}
+	}
+	if !reflect.DeepEqual(routes, []string{"s:src/frontend/main.go#/cart", "s:src/frontend/main.go#/product"}) {
+		t.Errorf("route cards: %v", routes)
+	}
+	if !slices.ContainsFunc(v4.CodeLinks, func(l view.CodeLink) bool {
+		return l.Kind == "http" && l.From == "s:src/cart/load.py#task" && l.To == "s:src/frontend/main.go#/cart"
+	}) {
+		t.Errorf("HTTP call to a route: %+v", v4.CodeLinks)
+	}
+	if r := v4.Relations[0]; !reflect.DeepEqual(r.ToCode, []string{"s:src/frontend/main.go#/cart"}) {
+		t.Errorf("exposes over HTTP ends at the cited route: %v", r.ToCode)
+	}
 	fe := el["shop.frontend"]
 	if fe.Files != 5 || fe.Langs["go"] == 0 || !strings.Contains(strings.Join(fe.Calls, ","), "CartService") || len(fe.Routes) == 0 || len(fe.Env) == 0 {
 		t.Errorf("frontend: %+v", fe)
