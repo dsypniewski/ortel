@@ -375,61 +375,95 @@
       view.y = r.height / 2 - (b.y + Math.min(b.h, 200) / 2) * view.k;
       apply();
     }
-    // Panning: press anywhere (cards included) and drag. Nothing is captured until the pointer has moved a few
-    // pixels, so a plain click still reaches the card or button under it; a click that ends a drag is swallowed.
-    const pts = new Map();
-    let dragged = false, pinch = null, start = null;
+    // Panning. Press anywhere (cards included) and drag; a click that ends a drag is swallowed, a plain click
+    // still reaches the card or button under it.
+    //
+    // Mouse and pen use pointer events, captured once a drag starts so it continues outside the canvas. Touch uses
+    // touch events and cancels the browser's own handling of each move: browsers and in-app web views that don't
+    // honour touch-action would otherwise take the gesture over for scrolling or page zoom after the first move,
+    // cancel the pointer, and leave the pan stuck after one small step.
+    let dragged = false;
+    const DRAG_PX = 5;
+    const panBy = (dx, dy) => { view.x += dx; view.y += dy; apply(); };
+    const local = (x, y) => { const r = canvas.getBoundingClientRect(); return { x: x - r.left, y: y - r.top }; };
+
+    let mouse = null; // { id, start, last }
     canvas.addEventListener('pointerdown', (ev) => {
+      if (ev.pointerType === 'touch') return;
       dragged = false;
-      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-      if (ev.target.closest('input, #zoom')) return;
-      pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      if (pts.size === 1) start = { x: ev.clientX, y: ev.clientY };
-      if (pts.size === 2) {
-        // Remember which map point sits between the fingers; it stays under them while they move.
-        const [a, b] = [...pts.values()];
-        const r = canvas.getBoundingClientRect();
-        const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
-        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: view.k, wx: (mx - view.x) / view.k, wy: (my - view.y) / view.k };
-        dragged = true;
-      }
+      if (ev.button !== 0 || ev.target.closest('input, #zoom')) return;
+      mouse = { id: ev.pointerId, start: { x: ev.clientX, y: ev.clientY }, last: { x: ev.clientX, y: ev.clientY } };
     });
     canvas.addEventListener('pointermove', (ev) => {
-      const p = pts.get(ev.pointerId);
-      if (!p) return;
+      if (!mouse || ev.pointerId !== mouse.id) return;
       if (!dragged) {
-        if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+        if (Math.hypot(ev.clientX - mouse.start.x, ev.clientY - mouse.start.y) < DRAG_PX) return;
         dragged = true;
         canvas.classList.add('drag');
-        // A mouse is captured so the drag continues outside the canvas. Touch needs nothing: the browser already
-        // sends a finger's events to where it landed, and they bubble here.
-        if (ev.pointerType === 'mouse') try { canvas.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
+        try { canvas.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
         window.getSelection()?.removeAllRanges();
       }
-      const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
-      pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-      if (pts.size === 2 && pinch) {
-        const [a, b] = [...pts.values()];
-        const r = canvas.getBoundingClientRect();
-        const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
-        view.k = Math.min(2.5, Math.max(0.15, pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
-        view.x = mx - pinch.wx * view.k;
-        view.y = my - pinch.wy * view.k;
-        apply();
-      } else if (pts.size === 1) {
-        view.x += dx; view.y += dy; apply();
-      }
+      panBy(ev.clientX - mouse.last.x, ev.clientY - mouse.last.y);
+      mouse.last = { x: ev.clientX, y: ev.clientY };
     });
-    const up = (ev) => {
-      pts.delete(ev.pointerId);
-      if (pts.size < 2) pinch = null;
-      if (!pts.size) canvas.classList.remove('drag');
+    const mouseUp = (ev) => {
+      if (!mouse || ev.pointerId !== mouse.id) return;
+      mouse = null;
+      canvas.classList.remove('drag');
       if (canvas.hasPointerCapture?.(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
     };
-    canvas.addEventListener('pointerup', up);
-    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('pointerup', mouseUp);
+    canvas.addEventListener('pointercancel', mouseUp);
+
+    let touch = null; // { start, last, pinch }
+    const fingers = (ev) => [...ev.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
+    function touchBegin(ev) {
+      const f = fingers(ev);
+      if (f.length === 1) {
+        touch = { start: f[0], last: f[0], pinch: null };
+      } else if (f.length >= 2) {
+        // Remember which map point sits between the fingers; it stays under them while they move.
+        const m = local((f[0].x + f[1].x) / 2, (f[0].y + f[1].y) / 2);
+        touch = { start: f[0], last: f[0], pinch: { d: Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y) || 1, k: view.k, wx: (m.x - view.x) / view.k, wy: (m.y - view.y) / view.k } };
+        dragged = true;
+      } else {
+        touch = null;
+      }
+    }
+    canvas.addEventListener('touchstart', (ev) => {
+      if (ev.target.closest('input, #zoom')) return;
+      if (ev.touches.length === 1) dragged = false;
+      touchBegin(ev);
+    }, { passive: true });
+    canvas.addEventListener('touchmove', (ev) => {
+      if (!touch) return;
+      ev.preventDefault(); // the map handles this move, not the browser
+      const f = fingers(ev);
+      if (touch.pinch && f.length >= 2) {
+        const m = local((f[0].x + f[1].x) / 2, (f[0].y + f[1].y) / 2);
+        view.k = Math.min(2.5, Math.max(0.15, touch.pinch.k * Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y) / touch.pinch.d));
+        view.x = m.x - touch.pinch.wx * view.k;
+        view.y = m.y - touch.pinch.wy * view.k;
+        apply();
+        return;
+      }
+      if (f.length !== 1) return;
+      if (!dragged) {
+        if (Math.hypot(f[0].x - touch.start.x, f[0].y - touch.start.y) < DRAG_PX) return;
+        dragged = true;
+      }
+      panBy(f[0].x - touch.last.x, f[0].y - touch.last.y);
+      touch.last = f[0];
+    }, { passive: false });
+    // A finger lifting mid-pinch continues as a pan from the one left; the last one lifting ends the gesture.
+    const touchEnd = (ev) => { touchBegin(ev); };
+    canvas.addEventListener('touchend', touchEnd);
+    canvas.addEventListener('touchcancel', touchEnd);
+    // iOS Safari's own page pinch.
+    canvas.addEventListener('gesturestart', (ev) => ev.preventDefault());
+
     // Swallow the click that ends a drag, before any card or button sees it.
-    canvas.addEventListener("click", (ev) => { if (dragged) { ev.stopImmediatePropagation(); ev.preventDefault(); dragged = false; } }, true);
+    canvas.addEventListener('click', (ev) => { if (dragged) { ev.stopImmediatePropagation(); ev.preventDefault(); dragged = false; } }, true);
     canvas.addEventListener('dragstart', (ev) => ev.preventDefault());
     canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
