@@ -452,6 +452,10 @@
         "text": {
           "type": "string",
           "description": "Written by an agent (briefs/describe.md): what it does and is responsible for."
+        },
+        "libs": {
+          "$ref": "#/$defs/strings",
+          "description": "Libraries from outside the repository a declaration uses, as its index records them."
         }
       }
     },
@@ -499,14 +503,6 @@
             "$ref": "map.schema.json#/$defs/evidence"
           }
         },
-        "fromFiles": {
-          "$ref": "#/$defs/strings",
-          "description": "Cited files owned by the from element or its descendants: where the arrow starts once that card is open."
-        },
-        "toFiles": {
-          "$ref": "#/$defs/strings",
-          "description": "Cited files owned by the to element or its descendants."
-        },
         "links": {
           "type": "array",
           "items": {
@@ -514,9 +510,17 @@
             "minimum": 0
           },
           "description": "The code links (indexes into codeLinks) from inside the from element to inside the to element that this relation stands for."
+        },
+        "fromCode": {
+          "$ref": "#/$defs/strings",
+          "description": "Code nodes inside the from element its evidence points at: the declarations its cited lines fall in or that use a library it cites as imported, else the cited files."
+        },
+        "toCode": {
+          "$ref": "#/$defs/strings",
+          "description": "The same inside the to element."
         }
       },
-      "description": "A map relation (map.schema.json), with the files its evidence cites inside each end and the code links behind it."
+      "description": "A map relation (map.schema.json), with where its evidence places it inside each end and the code links behind it."
     }
   }
 }

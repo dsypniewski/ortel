@@ -160,9 +160,29 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 		}
 		links[from+"\x00"+to+"\x00"+kind] = &CodeLink{From: from, To: to, Kind: kind, Labels: []string{sp.Label}, By: "index"}
 	}
+	// Libraries each declaration uses, from outside the repository.
+	v.libs = map[string][]string{}
+	shown := map[string]map[string]bool{}
+	for _, u := range g.Uses {
+		at := node(u.At)
+		if at == "" {
+			at = nodeOf(u.At, types...)
+		}
+		if at == "" {
+			continue
+		}
+		v.libs[at] = append(v.libs[at], u.Names...)
+		if shown[at] == nil {
+			shown[at] = map[string]bool{}
+		}
+		shown[at][u.Lib] = true
+	}
 	for i := range v.Code {
 		if ss := supers[v.Code[i].ID]; ss != nil {
 			v.Code[i].Supers = keys(ss)
+		}
+		if ls := shown[v.Code[i].ID]; ls != nil {
+			v.Code[i].Libs = keys(ls)
 		}
 	}
 

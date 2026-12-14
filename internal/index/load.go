@@ -36,11 +36,19 @@ type Super struct {
 	Label string
 }
 
+// Use is a declaration's use of code from outside the repository: a library, a framework, the standard library.
+type Use struct {
+	At    Loc      // the declaration (a function or method, or a type for uses outside any of them)
+	Lib   string   // the library as people name it: the import path (Go, Python) or package (npm, NuGet, Maven)
+	Names []string // every name the index gives it (package, namespace), for matching what an import says
+}
+
 // Graph is what the indexes of one repository say.
 type Graph struct {
 	Manifest *Manifest
 	Links    []Link
 	Supers   []Super
+	Uses     []Use
 }
 
 // readMeta opens an index file and returns the version of the tool that wrote it.
@@ -114,9 +122,11 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		at        scip.Range
 	}
 	var refs []ref
-	types := map[string][]def{} // file -> type declarations, for finding gRPC servers
-	var supers [][2]string      // type -> a type it extends or implements
-	var bases []ref             // references to generated gRPC server types, in hand-written files
+	types := map[string][]def{}  // file -> type declarations, for finding gRPC servers
+	var supers [][2]string       // type -> a type it extends or implements
+	var bases []ref              // references to generated gRPC server types, in hand-written files
+	var outside []ref            // references in hand-written files, kept when the symbol is defined outside the repository
+	defined := map[string]bool{} // symbols any indexed document defines
 
 	for _, u := range m.Units {
 		if u.Status != StatusOK {
@@ -128,7 +138,13 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		}
 		for _, d := range idx.Documents {
 			file := path.Join(u.Path, filepath.ToSlash(d.RelativePath))
+			for _, o := range d.Occurrences {
+				if o.SymbolRoles&int32(scip.SymbolRole_Definition) != 0 {
+					defined[o.Symbol] = true
+				}
+			}
 			for _, si := range d.Symbols {
+				defined[si.Symbol] = true
 				if strings.HasSuffix(si.Symbol, "#") {
 					for _, r := range si.Relationships {
 						if r.IsImplementation && strings.HasSuffix(r.Symbol, "#") && r.Symbol != si.Symbol {
@@ -157,6 +173,9 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 					continue
 				}
 				isDef := o.SymbolRoles&int32(scip.SymbolRole_Definition) != 0
+				if !isDef {
+					outside = append(outside, ref{o.Symbol, file, at})
+				}
 				switch {
 				case !isDef && strings.HasSuffix(o.Symbol, "#"):
 					if serverService(o.Symbol, rpcs) != "" {
@@ -267,6 +286,63 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 			}
 		}
 	}
+	// Uses of code from outside the repository, by the innermost function or method holding them, else the
+	// innermost type.
+	libs := map[string]*Use{} // symbol -> its library, nil when it has none
+	uses := map[Loc]map[string]*Use{}
+	for _, r := range outside {
+		if defined[r.sym] {
+			continue
+		}
+		lib, ok := libs[r.sym]
+		if !ok {
+			lib = library(r.sym)
+			libs[r.sym] = lib
+		}
+		if lib == nil {
+			continue
+		}
+		var at *def
+		for _, ds := range [][]def{docDefs[r.file], types[r.file]} {
+			for i, d := range ds {
+				if contains(d.body, r.at) && (at == nil || contains(at.body, d.body)) {
+					at = &ds[i]
+				}
+			}
+			if at != nil {
+				break
+			}
+		}
+		if at == nil {
+			continue
+		}
+		if uses[at.loc] == nil {
+			uses[at.loc] = map[string]*Use{}
+		}
+		if u := uses[at.loc][lib.Lib]; u == nil {
+			uses[at.loc][lib.Lib] = &Use{At: at.loc, Lib: lib.Lib, Names: slices.Clone(lib.Names)}
+		} else {
+			for _, n := range lib.Names {
+				if !slices.Contains(u.Names, n) {
+					u.Names = append(u.Names, n)
+				}
+			}
+		}
+	}
+	for _, m := range uses {
+		for _, u := range m {
+			sort.Strings(u.Names)
+			g.Uses = append(g.Uses, *u)
+		}
+	}
+	sort.Slice(g.Uses, func(i, j int) bool {
+		a, b := g.Uses[i], g.Uses[j]
+		if a.At != b.At {
+			return less(a.At, b.At)
+		}
+		return a.Lib < b.Lib
+	})
+
 	// The class hierarchy: every supertype of a type declared in a hand-written file, drawn when it is declared in
 	// one too and named otherwise.
 	typeAt := map[string]Loc{}
@@ -309,6 +385,45 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		return a.Kind < b.Kind
 	})
 	return g, nil
+}
+
+// library names the library a symbol defined outside the repository comes from, or returns nil when the index
+// doesn't say (a local symbol, or a dependency the indexer couldn't resolve).
+func library(sym string) *Use {
+	s, err := scip.ParseSymbol(sym)
+	if err != nil || s.Package == nil || s.Package.Name == "" || s.Package.Name == "." {
+		return nil
+	}
+	var ns []string
+	for _, d := range s.Descriptors {
+		if d.Suffix != scip.Descriptor_Namespace {
+			break
+		}
+		ns = append(ns, d.Name)
+	}
+	u := &Use{}
+	add := func(n string) {
+		if n != "" && !slices.Contains(u.Names, n) {
+			u.Names = append(u.Names, n)
+		}
+	}
+	space := strings.Join(ns, ".")
+	if s.Package.Manager == "gomod" {
+		space = strings.Join(ns, "/") // one descriptor holding the import path
+	}
+	switch s.Package.Manager {
+	case "gomod", "python", "pip":
+		u.Lib = space
+	default:
+		u.Lib = s.Package.Name
+	}
+	if u.Lib == "" {
+		u.Lib = s.Package.Name
+	}
+	add(u.Lib)
+	add(s.Package.Name)
+	add(space)
+	return u
 }
 
 func less(a, b Loc) bool {

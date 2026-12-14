@@ -98,6 +98,10 @@ the repositories the build names. If Maven Central answers "429 Too Many Request
 - A `call` link joins a function or method to a function or method it calls or refers to, in the same repository.
   Calls into libraries and generated code aren't drawn. Calls from tests are, but the viewer hides test code
   until you tick "Tests".
+- Each declaration's uses of libraries from outside the repository are listed on its page ("Uses from outside the
+  repository"). A map relation to an external system or datastore whose evidence cites an import starts at the
+  declarations that use that library. This needs the indexer to resolve the library: Go and .NET do; Python and
+  JavaScript only when the dependencies (and, for JavaScript, their types) are installed.
 - When code calls an interface method, a link marked "through an interface" goes to each implementation the
   indexer knows. Any one of them may run.
 - `rpc` links follow gRPC calls between services: from the code calling a generated client to the method that

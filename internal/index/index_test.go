@@ -104,6 +104,7 @@ func TestLoad(t *testing.T) {
 		srvIf   = gen + "CartServiceServer#GetCart()."
 		srv     = pkg + "server#GetCart()."
 		dep     = "scip-go gomod fmt go1.22 fmt/Println()."
+		prof    = "scip-go gomod cloud.google.com/go/profiler v0.4 `cloud.google.com/go/profiler`/Start()."
 		base    = gen + "UnimplementedCartServiceServer#"
 		cart    = pkg + "cart#"
 		cartGet = pkg + "cart#GetCart()."
@@ -121,6 +122,8 @@ func TestLoad(t *testing.T) {
 				occ(dep, rng(6, 5, 12), false, nil),
 				occ(helper, rng(11, 5, 11), true, []int32{11, 0, 13, 1}), // helper: lines 12-14
 				occ(late, rng(12, 1, 5), false, nil),
+				occ(prof, rng(12, 8, 13), false, nil),
+				occ(iface, rng(33, 1, 6), true, nil),
 				occ(pkg+"A#", rng(14, 5, 6), true, []int32{14, 0, 14, 20}),
 				occ(pkg+"Checker#", rng(32, 5, 12), true, []int32{32, 0, 34, 1}),
 				occ(implA, rng(15, 10, 15), true, []int32{15, 0, 15, 40}),
@@ -141,6 +144,7 @@ func TestLoad(t *testing.T) {
 			}},
 			{RelativePath: "genproto/x.pb.go", Occurrences: []*scip.Occurrence{
 				occ(stub, rng(5, 5, 12), true, []int32{5, 0, 7, 1}),
+				occ(base, rng(9, 5, 12), true, nil),
 				occ(helper, rng(6, 1, 7), false, nil), // generated code calling in: dropped
 			}},
 		},
@@ -178,6 +182,15 @@ func TestLoad(t *testing.T) {
 	wantSupers := []index.Super{{From: at(15), Label: "io.Writer"}, {From: at(15), To: &checker, Label: "web.Checker"}}
 	if !reflect.DeepEqual(g.Supers, wantSupers) {
 		t.Errorf("supertypes: %+v", g.Supers)
+	}
+	// Uses of code from outside the repository, by the declaration holding them; the repository's own and
+	// generated code don't count.
+	wantUses := []index.Use{
+		{At: at(3), Lib: "fmt", Names: []string{"fmt"}},
+		{At: at(12), Lib: "cloud.google.com/go/profiler", Names: []string{"cloud.google.com/go/profiler"}},
+	}
+	if !reflect.DeepEqual(g.Uses, wantUses) {
+		t.Errorf("uses: %+v", g.Uses)
 	}
 
 	snap.Commit = "c2"

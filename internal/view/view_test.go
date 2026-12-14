@@ -59,13 +59,14 @@ func TestBuild(t *testing.T) {
 	for _, e := range v.Elements {
 		el[e.ID] = e
 	}
-	// A relation lists the files its evidence cites inside each end; files elsewhere (README.md here) are left out.
+	// A relation lists where its evidence points inside each end: the declaration holding cited lines, else the
+	// cited file; files elsewhere (README.md here) are left out.
 	m2 := *m
 	m2.Relations = []model.Relation{{From: "shop.frontend", To: "shop.cart", Kind: "calls", Evidence: []model.Evidence{
-		{Path: "src/frontend/main.go"}, {Path: "src/cart/src/CartService.cs"}, {Path: "protos/shop.proto"}, {Path: "README.md"}, {Path: "src/frontend/main.go"}}}}
+		{Path: "src/frontend/main.go"}, {Path: "src/cart/src/CartService.cs", Lines: "6"}, {Path: "protos/shop.proto"}, {Path: "README.md"}, {Path: "src/frontend/main.go", Lines: "19-20"}}}}
 	r := view.Build(&m2, snap, view.Project{Name: "shop"}, "", nil, nil).Relations[0]
-	if !reflect.DeepEqual(r.FromFiles, []string{"src/frontend/main.go"}) || !reflect.DeepEqual(r.ToFiles, []string{"protos/shop.proto", "src/cart/src/CartService.cs"}) {
-		t.Errorf("relation ends: from %v, to %v", r.FromFiles, r.ToFiles)
+	if !reflect.DeepEqual(r.FromCode, []string{"s:src/frontend/main.go#mustMapEnv"}) || !reflect.DeepEqual(r.ToCode, []string{"f:protos/shop.proto", "s:src/cart/src/CartService.cs#CartService"}) {
+		t.Errorf("relation ends: from %v, to %v", r.FromCode, r.ToCode)
 	}
 	fe := el["shop.frontend"]
 	if fe.Files != 5 || fe.Langs["go"] == 0 || !strings.Contains(strings.Join(fe.Calls, ","), "CartService") || len(fe.Routes) == 0 || len(fe.Env) == 0 {
@@ -301,8 +302,20 @@ func TestIndexLinks(t *testing.T) {
 			{From: at(env), To: index.Loc{File: "src/frontend/genproto/shop.pb.go", Line: 3}, Kind: "call", Label: "X"},
 		},
 		Supers: []index.Super{{From: subAt, To: &supAt, Label: "Base"}, {From: subAt, Label: "io.Writer"}},
+		Uses:   []index.Use{{At: at(env), Lib: "cloud.google.com/go/profiler", Names: []string{"cloud.google.com/go", "cloud.google.com/go/profiler"}}},
 	}
+	// A relation whose evidence cites an import starts at the declarations that use the library.
+	m.Relations = append(m.Relations, model.Relation{From: "shop.frontend", To: "shop.cart", Kind: "uses",
+		Evidence: []model.Evidence{{Path: "src/frontend/main.go", Fact: "import:cloud.google.com/go/profiler"}}})
 	v := view.Build(m, snap, view.Project{Name: "shop"}, "", g, nil)
+	if r := v.Relations[len(v.Relations)-1]; !reflect.DeepEqual(r.FromCode, []string{"s:src/frontend/main.go#mustMapEnv"}) {
+		t.Errorf("relation from an import: %v", r.FromCode)
+	}
+	for _, c := range v.Code {
+		if c.ID == "s:src/frontend/main.go#mustMapEnv" && !reflect.DeepEqual(c.Libs, []string{"cloud.google.com/go/profiler"}) {
+			t.Errorf("libraries used: %v", c.Libs)
+		}
+	}
 	var calls []view.CodeLink
 	for _, l := range v.CodeLinks {
 		if l.Kind == "call" {

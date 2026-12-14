@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/dsypniewski/ortel/internal/describe"
@@ -33,7 +34,8 @@ type View struct {
 
 	Index *IndexStatus `json:"index,omitempty"` // how the calls were found; absent when the commit has no index
 
-	symIDs []symRef // declaration nodes in the order they were added, for indexLinks
+	symIDs []symRef            // declaration nodes in the order they were added, for indexLinks
+	libs   map[string][]string // declaration node -> every name of the libraries it uses (index.Use.Names)
 }
 
 // Code is a folder or file inside an element: the level below the map, worked out from the files it owns. Folder
@@ -58,6 +60,7 @@ type Code struct {
 	Supers  []string     `json:"supers,omitempty"`  // the types a type extends or implements, by name
 	Role    string       `json:"role,omitempty"`    // a declaration's special role (see Role)
 	Text    string       `json:"text,omitempty"`    // what a file or declaration does, written by an agent
+	Libs    []string     `json:"libs,omitempty"`    // libraries from outside the repository a declaration uses
 }
 
 // NoIndex says why a source file's calls aren't known.
@@ -87,11 +90,14 @@ type CodeLink struct {
 	By     string   `json:"by"`            // index or facts
 }
 
-// Relation is a map relation, with the files its evidence cites inside each end and the code links it stands for.
+// Relation is a map relation, with where its evidence places it inside each end and the code links it stands for.
 type Relation struct {
 	model.Relation
-	FromFiles []string `json:"fromFiles,omitempty"` // cited files owned by the from element or its descendants
-	ToFiles   []string `json:"toFiles,omitempty"`
+	// FromCode and ToCode are the code nodes inside each end that its evidence points at, as low as the evidence
+	// allows: the declarations its cited lines fall in, the declarations that use a library its evidence says is
+	// imported (from the indexes), or else the cited file.
+	FromCode []string `json:"fromCode,omitempty"`
+	ToCode   []string `json:"toCode,omitempty"`
 	// Links are the code links (indexes into codeLinks) that go from inside the from element to inside the to
 	// element. Each link belongs to at most one relation, the one with the most specific ends.
 	Links []int `json:"links,omitempty"`
@@ -246,26 +252,8 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 		}
 	}
 
-	// Each relation's cited files inside each of its ends: where the arrow starts and ends once the card is open.
 	for _, r := range m.Relations {
-		vr := Relation{Relation: r}
-		for _, ev := range r.Evidence {
-			o := owners[ev.Path].Element
-			if byPath[ev.Path] == nil || o == "" {
-				continue
-			}
-			for a := o; a != ""; a = parent(a) {
-				if a == r.From && !slices.Contains(vr.FromFiles, ev.Path) {
-					vr.FromFiles = append(vr.FromFiles, ev.Path)
-				}
-				if a == r.To && !slices.Contains(vr.ToFiles, ev.Path) {
-					vr.ToFiles = append(vr.ToFiles, ev.Path)
-				}
-			}
-		}
-		slices.Sort(vr.FromFiles)
-		slices.Sort(vr.ToFiles)
-		v.Relations = append(v.Relations, vr)
+		v.Relations = append(v.Relations, Relation{Relation: r})
 	}
 
 	inDir := v.buildCode(m, paths, owners, byPath)
@@ -287,8 +275,129 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
 	})
 	v.relationLinks(m, parent)
+	v.relationEnds(owners, parent)
 	v.addTexts(desc, byPath)
 	return v
+}
+
+// relationEnds works out, for each relation, the code nodes inside each end that its evidence points at.
+func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) string) {
+	byFile := map[string][]symRef{}
+	for _, r := range v.symIDs {
+		byFile[fileOf(r.id)] = append(byFile[fileOf(r.id)], r)
+	}
+	within := func(el, anc string) bool {
+		for ; el != ""; el = parent(el) {
+			if el == anc {
+				return true
+			}
+		}
+		return false
+	}
+	isFile := map[string]bool{}
+	for _, c := range v.Code {
+		if c.Kind == "file" {
+			isFile[c.Path] = true
+		}
+	}
+	for i := range v.Relations {
+		r := &v.Relations[i]
+		for _, end := range []struct {
+			el  string
+			out *[]string
+		}{{r.From, &r.FromCode}, {r.To, &r.ToCode}} {
+			found := map[string][]string{} // cited file -> nodes in it
+			var files []string
+			for _, ev := range r.Evidence {
+				o := owners[ev.Path].Element
+				if o == "" || !isFile[ev.Path] || !within(o, end.el) {
+					continue
+				}
+				if _, ok := found[ev.Path]; !ok {
+					files = append(files, ev.Path)
+					found[ev.Path] = nil
+				}
+				found[ev.Path] = append(found[ev.Path], inLines(byFile[ev.Path], ev.Lines)...)
+				if lib, ok := strings.CutPrefix(ev.Fact, "import:"); ok {
+					for _, s := range byFile[ev.Path] {
+						if usesLib(v.libs[s.id], lib) {
+							found[ev.Path] = append(found[ev.Path], s.id)
+						}
+					}
+				}
+			}
+			var nodes []string
+			for _, f := range files {
+				if len(found[f]) == 0 {
+					nodes = append(nodes, "f:"+f)
+				}
+				for _, n := range found[f] {
+					if !slices.Contains(nodes, n) {
+						nodes = append(nodes, n)
+					}
+				}
+			}
+			sort.Strings(nodes)
+			*end.out = nodes
+		}
+	}
+}
+
+// inLines returns the declarations a line range ("12" or "12-40") points at: the innermost one holding the whole
+// range, or else every outermost one the range overlaps.
+func inLines(syms []symRef, lines string) []string {
+	if lines == "" {
+		return nil
+	}
+	a, b, _ := strings.Cut(lines, "-")
+	from, err := strconv.Atoi(a)
+	if err != nil {
+		return nil
+	}
+	to := from
+	if b != "" {
+		if to, err = strconv.Atoi(b); err != nil {
+			return nil
+		}
+	}
+	end := func(s facts.Symbol) int { return max(s.End, s.Line) }
+	var holder *symRef
+	var over []symRef
+	for i, r := range syms {
+		if r.sym.Line <= from && end(r.sym) >= to && (holder == nil || r.sym.Line > holder.sym.Line) {
+			holder = &syms[i]
+		}
+		if r.sym.Line <= to && end(r.sym) >= from {
+			over = append(over, r)
+		}
+	}
+	if holder != nil {
+		return []string{holder.id}
+	}
+	var out []string
+	for _, r := range over {
+		nested := false
+		for _, o := range over {
+			if o.id != r.id && o.sym.Line <= r.sym.Line && end(o.sym) >= end(r.sym) && (o.sym.Line < r.sym.Line || end(o.sym) > end(r.sym)) {
+				nested = true
+			}
+		}
+		if !nested {
+			out = append(out, r.id)
+		}
+	}
+	return out
+}
+
+// usesLib reports whether one of a declaration's library names is what an import names: the same, inside it
+// (a package below the imported one) or holding it (an import of part of a package).
+func usesLib(names []string, imp string) bool {
+	for _, n := range names {
+		if n == imp || strings.HasPrefix(n, imp+".") || strings.HasPrefix(n, imp+"/") || strings.HasPrefix(imp, n+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // addTexts puts the agents' descriptions on the elements, files and declarations they describe.

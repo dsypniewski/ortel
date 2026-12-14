@@ -598,8 +598,11 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   the most specific ends, and deployment relations take none. The viewer draws such a relation once, between the
   cards on screen that hold the two ends of its code: element to element when both are closed, down to declaration
   to declaration when both are open, labelled with the calls ("calls · gRPC: CartService.GetCart"), and doesn't
-  draw those links again. A relation with no code behind it ends at its element's card, or at the files its
-  evidence cites once the card is open (`fromFiles`, `toFiles`). Code links no relation stands for are drawn on
+  draw those links again. A relation with no code behind it (to an external system, a datastore, over HTTP) ends at its element's
+  card, or, once the card is open, at the code its evidence points at (`fromCode`, `toCode`), as low as the
+  evidence allows: the declaration holding the cited lines (or every outermost declaration a cited range spans),
+  the declarations that use a library the evidence cites as imported (`import:X` facts, matched against the
+  libraries the indexes record each declaration using), or else the cited file. Code links no relation stands for are drawn on
   their own at every level; between two containers they show what the map is missing.
 - **Descriptions (2026-12-14).** Agents describe what every element, file and declaration does and is responsible
   for (briefs/describe.md). `ortel describe prepare` plans the work as independent jobs of a bounded size, each a
@@ -650,7 +653,11 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   count. The class hierarchy comes from the same indexes: each type's implementation relationships become
   `extends` or `implements` links when both types are drawn, and the type's `supers` list names every supertype,
   including those in libraries and generated code. Services that load their protos at run time (Node's @grpc/proto-loader) can't be followed. Calls into
-  libraries and generated code are left out.
+  libraries and generated code are left out as links, but each declaration's uses of code from outside the
+  repository are kept by library (`index.Use`, the import path for Go and Python, the package for npm, NuGet and
+  Maven), listed on the declaration's page, and used to place relations to external systems and datastores on the
+  declarations that talk to them. Where an indexer can't resolve a dependency (Python and JavaScript without
+  installed packages and types), only file-level evidence remains.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
 - **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React, plus one vendored

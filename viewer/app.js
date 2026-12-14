@@ -118,12 +118,12 @@
         agg.get(k).items.push(it);
       };
       // Without code behind it, a relation's end is its element's card, or, once that card is open, the cards on
-      // screen holding the files its evidence cites there.
-      const ends = (id, files) => {
+      // screen holding the code its evidence points at: declarations when the evidence places it in them, else files.
+      const ends = (id, nodes) => {
         const g = gate(id);
-        if (g !== id || !files?.length || !isGroup(id)) return [g];
+        if (g !== id || !nodes?.length || !isGroup(id)) return [g];
         const at = new Set();
-        for (const f of files) { const x = gate('f:' + f); if (x && x !== id && isAncestor(id, x)) at.add(x); }
+        for (const n of nodes) { const x = byId.has(n) && gate(n); if (x && x !== id && isAncestor(id, x)) at.add(x); }
         return at.size ? [...at] : [g];
       };
       for (const r of D.relations || []) {
@@ -137,7 +137,7 @@
           pairs.get(a + '\n' + b).links.push(l);
         }
         if (pairs.size) for (const p of pairs.values()) put(p.a, p.b, { r, links: p.links });
-        else for (const a of ends(r.from, r.fromFiles)) for (const b of ends(r.to, r.toFiles)) put(a, b, { r });
+        else for (const a of ends(r.from, r.fromCode)) for (const b of ends(r.to, r.toCode)) put(a, b, { r });
       }
       (D.codeLinks || []).forEach((l, i) => { if (!absorbed.has(i) && linkShown(l)) put(gate(l.from), gate(l.to), { r: l, codeLink: true }); });
       return [...agg.values()].map((w, i) => ({ ...w, id: 'w' + i, label: wireLabel(w) }));
@@ -613,6 +613,7 @@
       const downs = (D.codeLinks || []).filter((l) => isHier(l) && l.to === e.id && linkShown(l));
       if (e.supers?.length) h += section('Extends or implements', `<ul class="rl">${e.supers.map((n) => { const l = ups.find((u) => u.labels.includes(n)); return l ? item(l.to, l) : `<li><code>${esc(n)}</code> <span class="rk">declared outside this repository's own code</span></li>`; }).join('')}</ul>`);
       if (downs.length) h += section(`Subtypes (${downs.length})`, `<ul class="rl">${downs.map((l) => item(l.from, l)).join('')}</ul>`);
+      h += section('Uses from outside the repository', chips(e.libs));
       const cs = children(e.id);
       h += section('Methods', cs.length ? `<ul class="rl">${cs.map((c) => item(c, null, true)).join('')}</ul>` : '');
       const file = byId.get('f:' + e.path);
