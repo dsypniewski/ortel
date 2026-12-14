@@ -1,6 +1,8 @@
 package view
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -41,17 +43,45 @@ func ViewerFiles() []string {
 // ViewerFile returns one of the viewer's files.
 func ViewerFile(name string) ([]byte, error) { return fs.ReadFile(ortel.Viewer, "viewer/"+name) }
 
+// Fingerprint adds ?v=<content hash> to every link in index.html that names one of files, so a browser that
+// cached an older copy fetches the new one after the site is rebuilt. The hash depends only on the contents.
+func Fingerprint(index []byte, files map[string][]byte) []byte {
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	out := string(index)
+	for _, n := range names {
+		sum := sha256.Sum256(files[n])
+		for _, attr := range []string{`src="`, `href="`} {
+			out = strings.ReplaceAll(out, attr+n+`"`, attr+n+"?v="+hex.EncodeToString(sum[:5])+`"`)
+		}
+	}
+	return []byte(out)
+}
+
 // WriteSite writes the viewer and its data into dir, creating it. It returns the files written.
 func WriteSite(dir string, v *View) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	var written []string
+	data, err := DataJS(v)
+	if err != nil {
+		return nil, err
+	}
+	contents := map[string][]byte{DataFile: data}
 	for _, name := range ViewerFiles() {
 		b, err := ViewerFile(name)
 		if err != nil {
 			return nil, err
 		}
+		contents[name] = b
+	}
+	contents["index.html"] = Fingerprint(contents["index.html"], contents)
+	var written []string
+	for _, name := range ViewerFiles() {
+		b := contents[name]
 		dst := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return nil, err
@@ -60,10 +90,6 @@ func WriteSite(dir string, v *View) ([]string, error) {
 			return nil, err
 		}
 		written = append(written, name)
-	}
-	data, err := DataJS(v)
-	if err != nil {
-		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, DataFile), data, 0o644); err != nil {
 		return nil, err

@@ -127,10 +127,16 @@ func TestWriteSite(t *testing.T) {
 		t.Errorf("data.js shape: %.60s … %q", data, data[len(data)-5:])
 	}
 	idx, _ := os.ReadFile(filepath.Join(dir, "index.html"))
-	for _, s := range []string{`src="data.js"`, `src="app.js"`, `href="style.css"`} {
+	// Links carry a hash of the file they name, so browsers don't keep an old copy after a rebuild.
+	for _, s := range []string{`src="data.js?v=`, `src="app.js?v=`, `href="style.css?v=`, `src="vendor/elk.bundled.js?v=`} {
 		if !bytes.Contains(idx, []byte(s)) {
 			t.Errorf("index.html lacks %s", s)
 		}
+	}
+	again := view.Fingerprint([]byte(`<script src="app.js"></script>`), map[string][]byte{"app.js": []byte("x")})
+	if string(again) != string(view.Fingerprint([]byte(`<script src="app.js"></script>`), map[string][]byte{"app.js": []byte("x")})) ||
+		string(again) == string(view.Fingerprint([]byte(`<script src="app.js"></script>`), map[string][]byte{"app.js": []byte("y")})) {
+		t.Errorf("fingerprint should follow the contents only: %s", again)
 	}
 }
 
