@@ -20,3 +20,8 @@ var Schemas embed.FS
 //
 //go:embed templates
 var Templates embed.FS
+
+// Briefs holds the agent briefs, one per job kind (briefs/<kind>.md). Each starts with a "brief: id@version" line.
+//
+//go:embed briefs/*.md
+var Briefs embed.FS

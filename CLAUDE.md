@@ -30,7 +30,11 @@ design's foundations).
 ## Code layout
 
 - `cmd/ortel`: command parsing and output only; logic lives in `internal/`.
-- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts; later model, query…).
+- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts, model, mapjob; later
+  query…).
+- `internal/model`: the map and its rules (`Check`). Every rule a brief states that can be checked mechanically
+  belongs here too, with a test in `model_test.go` that shows it firing.
+- `briefs/`: embedded in the binary. Changing a brief in a way that changes its output means raising its version.
 - `internal/facts`: one extractor per file type. An extractor's output must depend only on the file's contents
   (results are cached by blob sha). Changing what an extractor emits means raising its `Version`; changing the
   snapshot shape means raising `FormatVersion` and the schema's `format`.

@@ -561,6 +561,24 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
 - No tree-sitter: it would need cgo. Line patterns cover what the map needs; a language can move to a real parser
   later without changing the facts format.
 
+**What A2 built** (2026-12-14):
+- `ortel map prepare` writes a job under `.cache/jobs/<project>/<id>/`: `job.json` (schemas/job.schema.json), the
+  brief, a Markdown digest of the facts (layout, units, contracts with identical copies folded, gRPC and env wiring
+  per unit, deployment, dependencies), and a checkout of the source as a worktree of the blobless clone. The job id
+  hashes the brief version, commit, facts and previous map, so preparing twice gives the same job.
+- The agent follows `briefs/map.md` and writes a proposal; `ortel map check` and `ortel map apply` validate it
+  (`internal/model`). The rules: ids are dot-separated slugs, never reused, never silently dropped (a missing id must
+  be retired with a reason) and keep their kind; parents fit the kind (component in container, container in
+  system…); externals and actors own no files; every element but the system and every relation cite evidence,
+  every cited file exists at the commit, and every cited fact (`grpc-calls:CartService`, `env-set:…`) is in the facts
+  for that file; every file has exactly one owner through folder, glob or file patterns (most specific wins; no
+  catch-alls). Warnings flag runnable units not inside a container and elements that own, contain and relate to
+  nothing.
+- `apply` writes `data/model/map.json` (format 1, schemas/map.schema.json) and the id registry
+  `data/model/elements.json`; `ortel validate` checks both, including the facts when the repository is cloned.
+  `ortel map show` prints the tree with file counts and relations. In Claude Code, `/ortel map` runs the whole job.
+- The map format is the state at one commit. Phase B keeps the same element shape and stores one state per epoch.
+
 **Phase B: full history (one repo).** This adds the key-moment design on top of Phase A.
 - pass 1 signals, scoring and agent review of candidates;
 - epochs, with deep analysis at each one;

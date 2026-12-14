@@ -20,6 +20,9 @@ import (
 	"golang.org/x/text/message"
 
 	"github.com/dsypniewski/ortel"
+	"github.com/dsypniewski/ortel/internal/facts"
+	"github.com/dsypniewski/ortel/internal/gitx"
+	"github.com/dsypniewski/ortel/internal/model"
 	"github.com/dsypniewski/ortel/internal/semver"
 	"github.com/dsypniewski/ortel/internal/workspace"
 )
@@ -257,6 +260,67 @@ func (r *Report) project(w *workspace.Workspace, name string) {
 	for _, d := range []string{"notes", "overrides"} {
 		if fi, err := os.Stat(filepath.Join(pdir, d)); err != nil || !fi.IsDir() {
 			r.warnf(name+"/"+d, "folder is missing")
+		}
+	}
+	r.mapFiles(w, name)
+}
+
+// mapFiles checks a project's map (data/model/) when it has one: the schemas, the rules every map follows, the
+// id registry, and, when the repository is cloned, the cited files and facts and that every file has an owner.
+func (r *Report) mapFiles(w *workspace.Workspace, name string) {
+	dir := model.Dir(w.ProjectDir(name))
+	mapRel := name + "/data/model/" + model.MapFile
+	regRel := name + "/data/model/" + model.RegistryFile
+	if _, err := os.Stat(filepath.Join(dir, model.MapFile)); err != nil {
+		return
+	}
+	ok := r.checkFile(w.Dir, filepath.Join(dir, model.MapFile), "map.schema.json")
+	if _, err := os.Stat(filepath.Join(dir, model.RegistryFile)); err != nil {
+		r.errorf(regRel, "missing: the map needs its id registry (written by `ortel map apply`)")
+		return
+	}
+	if !r.checkFile(w.Dir, filepath.Join(dir, model.RegistryFile), "elements.schema.json") || !ok {
+		return
+	}
+	m, reg, err := model.Load(w.ProjectDir(name))
+	if err != nil {
+		r.errorf(mapRel, "%v", err)
+		return
+	}
+	registered := map[string]bool{}
+	for _, e := range reg.Elements {
+		registered[e.ID] = true
+	}
+	for _, e := range m.Elements {
+		if !registered[e.ID] {
+			r.errorf(mapRel, "%s: not in %s; maps are written by `ortel map apply`, not by hand", e.ID, model.RegistryFile)
+		}
+	}
+	p, err := w.LoadProject(name)
+	if err != nil {
+		return
+	}
+	var snap *facts.Snapshot
+	var exclude []string
+	if len(p.Repos) == 1 && len(m.Repos) == 1 {
+		repo := p.Repos[0]
+		exclude = append(slices.Clone(p.Exclude), repo.Exclude...)
+		if g, err := gitx.Open(w.CloneDir(name, repo.ID)); err != nil {
+			r.warnf(mapRel, "files and facts not checked: %s isn't cloned here (run `ortel ingest`)", repo.ID)
+		} else if snap, _, err = facts.Build(g, repo.ID, m.Repos[0].Commit, facts.Options{CacheDir: w.CacheDir(), Project: name, Exclude: exclude}); err != nil {
+			r.warnf(mapRel, "files and facts not checked: %v (run `ortel ingest`)", err)
+			snap = nil
+		}
+	}
+	for _, i := range model.Check(&model.Proposal{Map: *m}, reg, snap, exclude) {
+		where := mapRel
+		if i.Where != "" {
+			where += ": " + i.Where
+		}
+		if i.Warning {
+			r.warnf(where, "%s", i.Msg)
+		} else {
+			r.errorf(where, "%s", i.Msg)
 		}
 	}
 }

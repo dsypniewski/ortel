@@ -46,10 +46,6 @@ func pickRepos(p *workspace.Project, only string) ([]workspace.Repo, error) {
 	return nil, fmt.Errorf("project %s has no repository %q", p.Name, only)
 }
 
-func cloneDir(w *workspace.Workspace, project, repo string) string {
-	return filepath.Join(w.CacheDir(), "repos", project, repo+".git")
-}
-
 func cmdIngest(args []string, tool semver.Version, out io.Writer) error {
 	fs, wsFlag := newFlags("ingest", "[PROJECT]", out)
 	only := fs.String("repo", "", "only this repository (its id in project.json)")
@@ -73,7 +69,7 @@ func cmdIngest(args []string, tool semver.Version, out io.Writer) error {
 	}
 	for _, r := range repos {
 		start := time.Now()
-		g, cloned, err := gitx.CloneOrFetch(r.URL, cloneDir(w, p.Name, r.ID))
+		g, cloned, err := gitx.CloneOrFetch(r.URL, w.CloneDir(p.Name, r.ID))
 		if err != nil {
 			return fmt.Errorf("%s: %w", r.ID, err)
 		}
@@ -127,7 +123,7 @@ func cmdFacts(args []string, tool semver.Version, out io.Writer) error {
 		if i > 0 {
 			fmt.Fprintln(out)
 		}
-		g, err := gitx.Open(cloneDir(w, p.Name, r.ID))
+		g, err := gitx.Open(w.CloneDir(p.Name, r.ID))
 		if err != nil {
 			return fmt.Errorf("%s isn't cloned yet; run `ortel ingest` first", r.ID)
 		}

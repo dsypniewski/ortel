@@ -31,3 +31,4 @@ jobs:
           "$RUNNER_TEMP/ortel" ingest
           "$RUNNER_TEMP/ortel" facts -v
           "$RUNNER_TEMP/ortel" facts | grep -q "unchanged since the last run"
+          "$RUNNER_TEMP/ortel" map prepare

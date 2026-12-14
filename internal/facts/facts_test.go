@@ -11,7 +11,6 @@ import (
 
 	"github.com/dsypniewski/ortel/internal/gitx"
 	"github.com/dsypniewski/ortel/internal/testrepo"
-	"github.com/dsypniewski/ortel/internal/validate"
 )
 
 func extract(t *testing.T, path string) Facts {
@@ -229,9 +228,6 @@ func TestBuild(t *testing.T) {
 	}
 	if st.Fetched == 0 || st.FromCache != 0 || st.SnapshotHit {
 		t.Errorf("first build stats: %+v", st)
-	}
-	if r := validate.JSONFile(st.Path, "facts.schema.json"); !r.OK() {
-		t.Fatalf("snapshot fails its schema: %v", r.Issues)
 	}
 	if snap.Summary.Files != len(files) || snap.Summary.Excluded != 1 {
 		t.Errorf("summary: %+v", snap.Summary)

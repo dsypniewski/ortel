@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsypniewski/ortel/schemas/elements.schema.json",
+  "title": "Ortel element registry (<project>/data/model/elements.json)",
+  "description": "Every element id a project has ever used, so ids are never reused. Written by `ortel map apply`; never edit by hand.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "elements"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": 1 },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "since"],
+        "properties": {
+          "id": { "$ref": "map.schema.json#/$defs/id" },
+          "kind": { "$ref": "map.schema.json#/$defs/kind" },
+          "since": { "$ref": "facts.schema.json#/$defs/sha" },
+          "retired": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["commit", "reason"],
+            "properties": {
+              "commit": { "$ref": "facts.schema.json#/$defs/sha" },
+              "reason": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

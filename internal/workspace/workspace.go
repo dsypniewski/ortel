@@ -126,6 +126,11 @@ func (w *Workspace) ProjectDir(name string) string { return filepath.Join(w.Dir,
 // CacheDir is where clones, per-blob facts and snapshots live. It is never committed.
 func (w *Workspace) CacheDir() string { return filepath.Join(w.Dir, ".cache") }
 
+// CloneDir is where the blobless clone of a project's repository lives.
+func (w *Workspace) CloneDir(project, repo string) string {
+	return filepath.Join(w.CacheDir(), "repos", project, repo+".git")
+}
+
 // CheckCompat reports whether this tool build may use the workspace: the data layout must match ours, and our
 // version must be inside the workspace's pinned range. Reading a workspace pinned to another version only needs
 // the layout to match; writing needs both.

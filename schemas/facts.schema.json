@@ -1,5 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsypniewski/ortel/schemas/facts.schema.json",
   "title": "Facts snapshot",
   "description": "Every deterministic fact about one repository at one commit, written by `ortel facts` under .cache/snapshots/. Per-blob facts under .cache/facts/ use $defs/facts.",
   "type": "object",

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsypniewski/ortel/schemas/job.schema.json",
+  "title": "Ortel job manifest (.cache/jobs/<project>/<id>/job.json)",
+  "description": "The work order an agent follows: what to read, where to write, and which schema the output must match. Paths are relative to the workspace.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "brief", "tool", "project", "repo", "facts", "inputs", "output", "schema"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "kind": { "enum": ["map"] },
+    "brief": { "type": "string", "pattern": "^[a-z0-9-]+@[0-9]+$" },
+    "tool": { "type": "string" },
+    "project": { "$ref": "project.schema.json#/$defs/slug" },
+    "repo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "url", "commit", "tree"],
+      "properties": {
+        "id": { "$ref": "project.schema.json#/$defs/slug" },
+        "url": { "type": "string" },
+        "commit": { "$ref": "facts.schema.json#/$defs/sha" },
+        "tree": { "$ref": "facts.schema.json#/$defs/sha" }
+      }
+    },
+    "facts": { "type": "string" },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["brief", "digest", "snapshot", "source"],
+      "properties": {
+        "brief": { "type": "string" },
+        "digest": { "type": "string" },
+        "snapshot": { "type": "string" },
+        "source": { "type": "string" },
+        "previousMap": { "type": "string" }
+      }
+    },
+    "output": { "type": "string" },
+    "schema": { "type": "string" }
+  }
+}

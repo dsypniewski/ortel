@@ -1,7 +1,7 @@
 ---
 name: ortel
 description: Set up and check Ortel workspaces, the folders that hold the projects Ortel maps (a system's repositories and the data about them). Use when the user types /ortel, wants to start mapping a codebase or a set of repositories with Ortel, or asks to add a project or repository to an Ortel workspace.
-argument-hint: "[init PROJECT --repo URL… | facts | validate | status]"
+argument-hint: "[init PROJECT --repo URL… | facts | map | show | validate | status]"
 ---
 
 # Ortel
@@ -9,8 +9,8 @@ argument-hint: "[init PROJECT --repo URL… | facts | validate | status]"
 Ortel maps a system's codebases and their history. The `ortel` CLI does the deterministic work; you do the parts
 that need judgment, through briefs in this plugin's `briefs/` folder.
 
-**Current version: Phase A1.** Workspace setup, checking, ingest and fact extraction exist. Mapping, the viewer and
-the timeline aren't built yet: say so if asked, and don't improvise a map by hand.
+**Current version: Phase A2.** Workspace setup, checking, ingest, facts and the map exist. The viewer and the
+timeline aren't built yet: say so if asked.
 
 ## Get the CLI
 
@@ -41,8 +41,19 @@ build units and the contracts in a few lines. The full snapshot is the JSON file
 when the person asks a specific question (which services call which, what reads an environment variable…). Facts are
 mechanical: say so when you draw a conclusion from them that the code doesn't state outright.
 
+**Map** (`/ortel map`): you are the agent of the map job.
+1. Run `ortel ingest`, then `ortel map prepare`. It prints the job folder.
+2. Read `brief.md` in that folder and follow it to the end, including `ortel map check`, `ortel map apply` and
+   `ortel map show`. Its rules are checked by the CLI, so fix what `check` reports rather than arguing with it; if a
+   rule really stops you from drawing an accurate map, say so to the person.
+3. A large repository can take a while: tell the person what you are doing between steps.
+
+**Show** (`/ortel show`): run `ortel map show` and explain the map in a few sentences: the containers and how they
+talk. Use `--paths` when they ask where something lives.
+
 ## Rules
 
-- Edit `project.json`, `notes/` and `overrides/` by hand when asked. Never edit `data/` by hand.
+- Edit `project.json`, `notes/` and `overrides/` by hand when asked. Never edit `data/` by hand: the map changes
+  only through `ortel map apply`, which keeps ids permanent.
 - Repository ids in `project.json` are permanent once data exists: don't rename them.
 - Never put secrets in any workspace file.
