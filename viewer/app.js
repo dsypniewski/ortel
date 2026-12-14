@@ -680,14 +680,10 @@
       if (!n) return;
       const id = n.dataset.id;
       if (ev.target.closest('.tw')) { toggle(id); return; }
-      if (n.classList.contains('group') && !ev.target.closest('.hd, .nm, .sm')) { select('', false); return; }
+      // A click on the header of a card that has something inside opens or closes it, and shows its page.
+      if (ev.target.closest('.hd, .nm') && visKids(id).length) { if (sel !== id) select(id, false); toggle(id); return; }
+      if (n.classList.contains('group') && !ev.target.closest('.sm')) { select('', false); return; }
       select(id === sel ? '' : id, false);
-    });
-    nodes.addEventListener('dblclick', (ev) => {
-      const n = ev.target.closest('.node');
-      if (!n || ev.target.closest('.tw') || !visKids(n.dataset.id).length) return;
-      if (n.classList.contains('group') && !ev.target.closest('.hd, .nm, .sm')) return;
-      toggle(n.dataset.id);
     });
     nodes.addEventListener('pointerover', (ev) => {
       const n = ev.target.closest('.node:not(.group)');
