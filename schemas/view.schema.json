@@ -123,7 +123,7 @@
     },
     "codeLinks": {
       "type": "array",
-      "description": "Imports and gRPC calls between files, and calls or uses between declarations.",
+      "description": "Imports and gRPC calls between files; calls between declarations, in-process (call) or over gRPC (rpc).",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -144,11 +144,16 @@
             "enum": [
               "grpc",
               "import",
-              "call"
+              "call",
+              "rpc"
             ]
           },
           "labels": {
             "$ref": "#/$defs/strings"
+          },
+          "maybe": {
+            "type": "boolean",
+            "description": "The call could mean any of a few declarations (an interface with several implementations, say); each gets a link marked maybe."
           }
         }
       }

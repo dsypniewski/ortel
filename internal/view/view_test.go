@@ -236,3 +236,63 @@ func hasSymbol(syms []view.CodeSymbol, kind, name string) bool {
 	}
 	return false
 }
+
+// TestCallLinks checks the call matching that goes past one name: a gRPC method called on a client reaches the
+// method that serves it in another element, even when the service is registered in a different file, and a
+// method name that fits a few declarations gets a link to each, marked maybe.
+func TestCallLinks(t *testing.T) {
+	src := testrepo.New(t, map[string]string{
+		"protos/shop.proto": "syntax = \"proto3\";\npackage shop;\nservice CartService {\n  rpc GetCart(Req) returns (Cart) {}\n}\nmessage Req {}\nmessage Cart {}\n",
+		"web/go.mod":        "module example.com/web\n\ngo 1.22\n",
+		"web/main.go": `package main
+
+import (
+	pb "example.com/web/genproto"
+	"example.com/web/check"
+)
+
+func show(p check.Payload) {
+	c := pb.NewCartServiceClient(nil)
+	c.GetCart(nil)
+	p.Validate()
+}
+`,
+		"web/check/check.go": "package check\n\ntype Payload interface{ Validate() error }\ntype A struct{}\ntype B struct{}\n\nfunc (A) Validate() error { return nil }\nfunc (B) Validate() error { return nil }\n",
+		"cart/go.mod":        "module example.com/cart\n\ngo 1.22\n",
+		"cart/main.go":       "package main\n\nfunc main() {\n\tpb.RegisterCartServiceServer(nil, &server{})\n}\n",
+		"cart/handlers.go":   "package main\n\ntype server struct{}\n\nfunc (s *server) GetCart(ctx any, r any) (any, error) { return nil, nil }\n",
+	})
+	cache := t.TempDir()
+	repo, _, err := gitx.CloneOrFetch(src.URL(), filepath.Join(cache, "x.git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, _, err := facts.Build(repo, "x", "main", facts.Options{CacheDir: cache, Project: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := []model.Evidence{{Path: "web/main.go"}}
+	m := &model.Map{
+		Format:   model.FormatVersion,
+		Repos:    []model.RepoAt{{ID: "x", Commit: snap.Commit, Tree: snap.Tree}},
+		Analysis: model.Analysis{Job: "map-x-1", Brief: "map@2", Tool: "test", Facts: "x"},
+		Elements: []model.Element{
+			{ID: "x", Kind: model.System, Name: "X", Summary: "X.", Paths: []string{"*"}},
+			{ID: "x.web", Kind: model.Container, Parent: "x", Name: "Web", Summary: "Web.", Paths: []string{"web/"}, Evidence: ev},
+			{ID: "x.cart", Kind: model.Container, Parent: "x", Name: "Cart", Summary: "Cart.", Paths: []string{"cart/"}, Evidence: ev},
+		},
+	}
+	v := view.Build(m, snap, view.Project{Name: "x"}, "")
+	got := map[string]view.CodeLink{}
+	for _, l := range v.CodeLinks {
+		got[l.From+" "+l.To] = l
+	}
+	if l, ok := got["s:web/main.go#show s:cart/handlers.go#server.GetCart"]; !ok || l.Kind != "rpc" || l.Maybe {
+		t.Errorf("rpc link: %+v (all: %+v)", l, v.CodeLinks)
+	}
+	for _, to := range []string{"s:web/check/check.go#A.Validate", "s:web/check/check.go#B.Validate"} {
+		if l, ok := got["s:web/main.go#show "+to]; !ok || l.Kind != "call" || !l.Maybe {
+			t.Errorf("maybe link to %s: %+v (all: %+v)", to, l, v.CodeLinks)
+		}
+	}
+}

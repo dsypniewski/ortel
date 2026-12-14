@@ -3,6 +3,7 @@ package view
 import (
 	"path"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/dsypniewski/ortel/internal/facts"
@@ -109,7 +110,91 @@ func (v *View) callLinks(snap *facts.Snapshot, byPath map[string]*facts.File) []
 			goPkgs[f.Facts.Name] = path.Dir(f.Path)
 		}
 	}
-	goDir := func(imp string) string {
+	// gRPC: the methods of each service (from .proto files), the services each element calls, and the
+	// declarations in the elements that serve each service, by lower-cased short name (servers in some languages
+	// spell Convert as convert).
+	fileOwner := map[string]string{}
+	for _, f := range v.Files {
+		fileOwner[f.Path] = f.Owner
+	}
+	rpcs := map[string]map[string]bool{}
+	calledBy := map[string]map[string]bool{}   // element -> services it calls
+	served := map[string]map[string][]string{} // service -> lower-cased short name -> ids
+	servedBy := map[string][]string{}          // element -> services it serves
+	servingFile := map[string]bool{}           // service + "\x00" + file that registers it
+	for _, f := range snap.Files {
+		if f.Facts == nil {
+			continue
+		}
+		for _, s := range f.Facts.Symbols {
+			if s.Kind == "proto-rpc" {
+				svc, m, _ := strings.Cut(s.Name, ".")
+				if rpcs[svc] == nil {
+					rpcs[svc] = map[string]bool{}
+				}
+				rpcs[svc][strings.ToLower(m)] = true
+			}
+		}
+		for _, r := range f.Facts.Refs {
+			switch r.Kind {
+			case "grpc-calls":
+				el := fileOwner[f.Path]
+				if el == "" {
+					continue
+				}
+				if calledBy[el] == nil {
+					calledBy[el] = map[string]bool{}
+				}
+				calledBy[el][r.Value] = true
+			case "grpc-serves":
+				// The service is registered in one file and often implemented in others of the same element.
+				servingFile[r.Value+"\x00"+f.Path] = true
+				if el := fileOwner[f.Path]; el != "" && !slices.Contains(servedBy[el], r.Value) {
+					servedBy[el] = append(servedBy[el], r.Value)
+				}
+			}
+		}
+	}
+	for _, d := range decls {
+		if d.kind != "method" && d.kind != "func" {
+			continue
+		}
+		short := strings.ToLower(d.name[strings.LastIndex(d.name, ".")+1:])
+		for _, svc := range servedBy[d.el] {
+			if rpcs[svc][short] {
+				put(served, svc, short, d.id)
+			}
+		}
+	}
+	// rpcTargets are the server-side declarations a call to method m can reach over gRPC from element el.
+	rpcTargets := func(el, m string) []string {
+		var out []string
+		for svc := range calledBy[el] {
+			ids := served[svc][strings.ToLower(m)]
+			// Prefer the file that registers the service over other code of the same name nearby (a test
+			// client, say).
+			in := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !servingFile[svc+"\x00"+fileOf(id)] })
+			if len(in) > 0 {
+				ids = in
+			}
+			out = append(out, ids...)
+		}
+		sort.Strings(out)
+		return out
+	}
+	var goDir func(string) string
+	goImports := func(file string) []string {
+		var out []string
+		if f := byPath[file]; f != nil && f.Facts != nil {
+			for _, imp := range f.Facts.Imports {
+				if d := goDir(imp); d != "" {
+					out = append(out, d)
+				}
+			}
+		}
+		return out
+	}
+	goDir = func(imp string) string {
 		for mod, dir := range goPkgs {
 			if imp == mod || strings.HasPrefix(imp, mod+"/") {
 				return path.Clean(path.Join(dir, strings.TrimPrefix(imp, mod)))
@@ -140,12 +225,6 @@ func (v *View) callLinks(snap *facts.Snapshot, byPath map[string]*facts.File) []
 		}
 		return out
 	}
-	one := func(ids []string) []string {
-		if len(ids) == 1 {
-			return ids
-		}
-		return nil
-	}
 
 	type lkey struct{ from, to string }
 	links := map[lkey]*CodeLink{}
@@ -159,8 +238,19 @@ func (v *View) callLinks(snap *facts.Snapshot, byPath map[string]*facts.File) []
 		if d.kind == "method" {
 			owner, _, _ = strings.Cut(d.name, ".")
 		}
+		// one keeps the declarations a call can mean, minus the caller itself (a client method calling the
+		// server method of the same name is not recursion). Up to maxMaybe of them are kept, each marked maybe
+		// when there is more than one; past that the name says too little to draw anything.
+		one := func(ids []string) []string {
+			ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == d.id })
+			if len(ids) > maxMaybe {
+				return nil
+			}
+			return ids
+		}
 		for _, call := range r.sym.Calls {
 			var to []string
+			kind := "call"
 			switch {
 			case strings.HasPrefix(call, "@"):
 				i := strings.LastIndex(call, ".")
@@ -179,13 +269,26 @@ func (v *View) callLinks(snap *facts.Snapshot, byPath map[string]*facts.File) []
 			case strings.HasPrefix(call, "."):
 				m := call[1:]
 				if lang == "go" {
-					to = one(methDir[d.dir][m])
-				} else if to = one(methFile[d.file][m]); to == nil {
+					// The same package, then the packages this file imports.
+					if to = one(methDir[d.dir][m]); len(to) == 0 {
+						var ids []string
+						for _, dir := range goImports(d.file) {
+							ids = append(ids, methDir[dir][m]...)
+						}
+						to = one(ids)
+					}
+				} else if to = one(methFile[d.file][m]); len(to) == 0 {
 					to = one(methEl[d.el][m])
 				}
+				if len(to) == 0 {
+					// A method of a gRPC service this element calls: the call goes to the code that serves it.
+					if to = one(rpcTargets(d.el, m)); len(to) > 0 {
+						kind = "rpc"
+					}
+				}
 			case strings.Contains(call, "."): // T.M
-				if to = one(byFile[d.file][call]); to == nil {
-					if to = one(byDir[d.dir][call]); to == nil && lang != "go" {
+				if to = one(byFile[d.file][call]); len(to) == 0 {
+					if to = one(byDir[d.dir][call]); len(to) == 0 && lang != "go" {
 						to = one(byEl[d.el][call])
 					}
 				}
@@ -193,22 +296,21 @@ func (v *View) callLinks(snap *facts.Snapshot, byPath map[string]*facts.File) []
 				if owner != "" && lang != "go" {
 					to = one(byFile[d.file][owner+"."+call])
 				}
-				if to == nil {
-					if to = one(byFile[d.file][call]); to == nil {
-						if to = one(byDir[d.dir][call]); to == nil && lang != "go" {
+				if len(to) == 0 {
+					if to = one(byFile[d.file][call]); len(to) == 0 {
+						if to = one(byDir[d.dir][call]); len(to) == 0 && lang != "go" {
 							to = one(byEl[d.el][call])
 						}
 					}
 				}
 			}
 			for _, t := range to {
-				if t == d.id {
-					continue
-				}
 				k := lkey{d.id, t}
-				if links[k] == nil {
+				if l := links[k]; l == nil {
 					short := call[strings.LastIndex(call, ".")+1:]
-					links[k] = &CodeLink{From: d.id, To: t, Kind: "call", Labels: []string{short}}
+					links[k] = &CodeLink{From: d.id, To: t, Kind: kind, Labels: []string{short}, Maybe: len(to) > 1}
+				} else if len(to) == 1 {
+					l.Maybe = false // another call names this target alone
 				}
 			}
 		}
@@ -220,6 +322,14 @@ func (v *View) callLinks(snap *facts.Snapshot, byPath map[string]*facts.File) []
 	slices.SortFunc(out, func(a, b CodeLink) int { return strings.Compare(a.From+"\x00"+a.To, b.From+"\x00"+b.To) })
 	return out
 }
+
+// fileOf is the file a declaration node is in.
+func fileOf(id string) string {
+	return strings.SplitN(strings.TrimPrefix(id, "s:"), "#", 2)[0]
+}
+
+// maxMaybe is the most declarations one call is drawn to when its name fits several.
+const maxMaybe = 4
 
 func itoa(n int) string {
 	if n == 0 {

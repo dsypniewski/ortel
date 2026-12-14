@@ -605,10 +605,13 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
 - The code extractors (go@4, js@3, ts@3, python@3, java@3, csharp@3) record each declaration with its first and
   last line and the names it calls, in a small encoding: `F` a plain call, `T.M` a method of a known type, `.M` a
   method on an unknown receiver, `@pkg.F` a member of an imported package or module. `internal/view` resolves
-  these names to declarations in the same repository, nearest first (same type, file, Go package, then element for
-  languages without packages), and draws a call only when exactly one declaration matches; calls into libraries are
-  left out. It is a name-based guess, not a type checker: good enough to read the code's shape, and wrong now and
-  then where names repeat.
+  these names to declarations in the same repository, nearest first (same type, file, Go package, the Go packages
+  the file imports, then element for languages without packages). A method of a gRPC service the element calls
+  (the .proto files list the methods) that matches nothing nearby goes to the code serving that service, preferring
+  the file that registers it (`rpc` links). When a name fits two to four declarations, such as the implementations
+  of an interface, each gets a link marked `maybe`; past four, nothing is drawn. Calls into libraries are left out.
+  It is a name-based guess, not a type checker: good enough to read the code's shape, and wrong now and then where
+  names repeat.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
 - **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React, plus one vendored

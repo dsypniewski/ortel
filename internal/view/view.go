@@ -64,8 +64,9 @@ type CodeSymbol struct {
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // grpc, import, call
+	Kind   string   `json:"kind"` // grpc, import (files); call, rpc (declarations)
 	Labels []string `json:"labels"`
+	Maybe  bool     `json:"maybe,omitempty"` // one of a few declarations the call could mean
 }
 
 // Project names the project.
