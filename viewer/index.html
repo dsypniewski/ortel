@@ -4,30 +4,46 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ortel map</title>
-<meta name="claude:search" content="A map of a software system drawn from its code: nested boxes for services, datastores, interfaces and infrastructure, with arrows for calls and deployments. Open a box in place to see what is inside, click one to read its page with owned files, facts and evidence. Like a C4 or architecture diagram browser.">
+<meta name="claude:search" content="A map of a software system drawn from its code: services, datastores, interfaces and infrastructure as nested cards on a canvas you pan and zoom, with labelled right-angled arrows for calls, reads and deployments. Open a card in place to see what is inside, click one to read its page with files, facts and evidence. Like a C4 or architecture diagram browser.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header id="top">
   <div id="title"><b id="pname">Ortel</b> <span id="repo"></span></div>
+  <div id="find">
+    <input id="q" type="search" placeholder="Find an element or file" autocomplete="off" aria-label="Find an element or file">
+    <div id="hits" hidden></div>
+  </div>
   <div id="tools">
-    <div id="find">
-      <input id="q" type="search" placeholder="Find an element or file" autocomplete="off" aria-label="Find an element or file">
-      <div id="hits" hidden></div>
-    </div>
-    <label class="tog"><input id="t-derived" type="checkbox"> Arrows from facts</label>
-    <label class="tog"><input id="t-deploy" type="checkbox"> Deploy arrows</label>
+    <label class="tog"><input id="t-derived" type="checkbox"> Arrows from code</label>
+    <label class="tog"><input id="t-deploy" type="checkbox"> Deployments</label>
+    <label class="tog"><input id="t-infra" type="checkbox" checked> Infrastructure</label>
+    <button id="b-dir" type="button" title="Arrow direction">Left to right</button>
     <button id="b-all" type="button">Open all</button>
     <button id="b-none" type="button">Close all</button>
   </div>
 </header>
 <main id="main">
-  <section id="canvas" aria-label="Map">
-    <div id="stage"><svg id="edges" aria-hidden="true"></svg><div id="boxes"><p class="empty">Loading the map…</p></div></div>
+  <section id="canvas" aria-label="Map: drag to pan, ctrl and scroll or pinch to zoom">
+    <div id="world"><svg id="wires" aria-hidden="true"></svg><div id="nodes"></div></div>
+    <div id="measure" aria-hidden="true"></div>
+    <div id="status">Laying out the map…</div>
+    <div id="zoom">
+      <button id="z-out" type="button" aria-label="Zoom out">−</button>
+      <span id="z-val">100%</span>
+      <button id="z-in" type="button" aria-label="Zoom in">+</button>
+      <button id="z-fit" type="button">Fit</button>
+    </div>
+    <p id="hint">Drag to pan · ctrl + scroll or pinch to zoom · double-click a card to open it</p>
   </section>
-  <aside id="panel" aria-live="polite"></aside>
+  <aside id="panel" aria-live="polite">
+    <button id="p-close" type="button" aria-label="Close the panel">×</button>
+    <div id="pbody"></div>
+  </aside>
+  <button id="p-open" type="button" hidden>Details</button>
 </main>
 <script src="data.js"></script>
+<script src="vendor/elk.bundled.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

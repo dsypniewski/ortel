@@ -11,7 +11,7 @@ import (
 )
 
 var goExtractor = &Extractor{
-	ID: "go", Version: 2,
+	ID: "go", Version: 3,
 	Match:   func(p string) bool { return ext(p) == ".go" },
 	Extract: extractGo,
 }
@@ -48,6 +48,7 @@ func extractGo(src []byte) Facts {
 		f.normalize()
 		return f
 	}
+	goDecls(&f, fset, file)
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {

@@ -5,96 +5,374 @@
   "description": "What the viewer shows for one project: the map, what the facts say about each element's files, arrows derived from facts alone, and every file with its owner. Built by `ortel build-site` and `ortel serve`; never stored in a workspace.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "project", "repo", "analysis", "elements", "relations", "derived", "files"],
+  "required": [
+    "format",
+    "project",
+    "repo",
+    "analysis",
+    "elements",
+    "relations",
+    "derived",
+    "files",
+    "code",
+    "codeLinks"
+  ],
   "properties": {
-    "format": { "const": 1 },
+    "format": {
+      "const": 1
+    },
     "project": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name"],
-      "properties": { "name": { "type": "string", "minLength": 1 }, "title": { "type": "string" } }
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        }
+      }
     },
     "repo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "url", "commit", "tree"],
+      "required": [
+        "id",
+        "url",
+        "commit",
+        "tree"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "url": { "type": "string" },
-        "commit": { "$ref": "facts.schema.json#/$defs/sha" },
-        "tree": { "$ref": "facts.schema.json#/$defs/sha" },
-        "web": { "type": "string", "description": "URL prefix of a file at the commit on its web host; append the path." },
-        "lineStyle": { "enum": ["github", "gitlab"] }
+        "id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "commit": {
+          "$ref": "facts.schema.json#/$defs/sha"
+        },
+        "tree": {
+          "$ref": "facts.schema.json#/$defs/sha"
+        },
+        "web": {
+          "type": "string",
+          "description": "URL prefix of a file at the commit on its web host; append the path."
+        },
+        "lineStyle": {
+          "enum": [
+            "github",
+            "gitlab"
+          ]
+        }
       }
     },
-    "analysis": { "$ref": "map.schema.json#/properties/analysis" },
-    "elements": { "type": "array", "items": { "$ref": "#/$defs/element" } },
-    "relations": { "type": "array", "items": { "$ref": "map.schema.json#/$defs/relation" } },
-    "derived": { "type": "array", "items": { "$ref": "#/$defs/derived" } },
+    "analysis": {
+      "$ref": "map.schema.json#/properties/analysis"
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "map.schema.json#/$defs/relation"
+      }
+    },
+    "derived": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/derived"
+      }
+    },
     "files": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path"],
+        "required": [
+          "path"
+        ],
         "properties": {
-          "path": { "type": "string", "minLength": 1 },
-          "owner": { "$ref": "map.schema.json#/$defs/id" },
-          "lang": { "type": "string" }
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "$ref": "map.schema.json#/$defs/id"
+          },
+          "lang": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "code": {
+      "type": "array",
+      "description": "The code level: folders and files inside each element, worked out from the files it owns.",
+      "items": {
+        "$ref": "#/$defs/code"
+      }
+    },
+    "codeLinks": {
+      "type": "array",
+      "description": "Imports and gRPC calls between code nodes.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "kind",
+          "labels"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "grpc",
+              "import"
+            ]
+          },
+          "labels": {
+            "$ref": "#/$defs/strings"
+          }
         }
       }
     }
   },
   "$defs": {
-    "strings": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "element": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "kind", "name", "summary", "files", "filesTotal"],
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "summary",
+        "files",
+        "filesTotal"
+      ],
       "properties": {
-        "id": { "$ref": "map.schema.json#/$defs/id" },
-        "kind": { "$ref": "map.schema.json#/$defs/kind" },
-        "name": { "type": "string", "minLength": 1 },
-        "parent": { "$ref": "map.schema.json#/$defs/id" },
-        "summary": { "type": "string", "minLength": 1 },
-        "details": { "type": "string" },
-        "tech": { "$ref": "#/$defs/strings" },
-        "paths": { "$ref": "#/$defs/strings" },
-        "evidence": { "type": "array", "items": { "$ref": "map.schema.json#/$defs/evidence" } },
-        "files": { "type": "integer", "minimum": 0, "description": "Files the element owns itself." },
-        "filesTotal": { "type": "integer", "minimum": 0, "description": "Files it and everything inside it own." },
-        "langs": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+        "id": {
+          "$ref": "map.schema.json#/$defs/id"
+        },
+        "kind": {
+          "$ref": "map.schema.json#/$defs/kind"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parent": {
+          "$ref": "map.schema.json#/$defs/id"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "details": {
+          "type": "string"
+        },
+        "tech": {
+          "$ref": "#/$defs/strings"
+        },
+        "paths": {
+          "$ref": "#/$defs/strings"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "map.schema.json#/$defs/evidence"
+          }
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Files the element owns itself."
+        },
+        "filesTotal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Files it and everything inside it own."
+        },
+        "langs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
         "units": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["kind", "name", "path"],
-            "properties": { "kind": { "type": "string" }, "name": { "type": "string" }, "path": { "type": "string" } }
+            "required": [
+              "kind",
+              "name",
+              "path"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            }
           }
         },
-        "serves": { "$ref": "#/$defs/strings" },
-        "calls": { "$ref": "#/$defs/strings" },
-        "env": { "$ref": "#/$defs/strings" },
-        "routes": { "$ref": "#/$defs/strings" }
+        "serves": {
+          "$ref": "#/$defs/strings"
+        },
+        "calls": {
+          "$ref": "#/$defs/strings"
+        },
+        "env": {
+          "$ref": "#/$defs/strings"
+        },
+        "routes": {
+          "$ref": "#/$defs/strings"
+        }
       }
     },
     "derived": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["from", "to", "kind", "labels", "evidence"],
+      "required": [
+        "from",
+        "to",
+        "kind",
+        "labels",
+        "evidence"
+      ],
       "properties": {
-        "from": { "$ref": "map.schema.json#/$defs/id" },
-        "to": { "$ref": "map.schema.json#/$defs/id" },
-        "kind": { "enum": ["grpc", "import"] },
-        "labels": { "$ref": "#/$defs/strings" },
+        "from": {
+          "$ref": "map.schema.json#/$defs/id"
+        },
+        "to": {
+          "$ref": "map.schema.json#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "grpc",
+            "import"
+          ]
+        },
+        "labels": {
+          "$ref": "#/$defs/strings"
+        },
         "evidence": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["path", "fact"],
-            "properties": { "path": { "type": "string" }, "fact": { "type": "string" } }
+            "required": [
+              "path",
+              "fact"
+            ],
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "fact": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "code": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "parent",
+        "element",
+        "kind",
+        "name",
+        "path"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(c|d|f):"
+        },
+        "parent": {
+          "type": "string",
+          "minLength": 1
+        },
+        "element": {
+          "$ref": "map.schema.json#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "folder",
+            "file"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lang": {
+          "type": "string"
+        },
+        "generated": {
+          "type": "boolean"
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "name"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
           }
         }
       }

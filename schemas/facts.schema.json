@@ -73,7 +73,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["kind", "name"],
-            "properties": { "kind": { "type": "string" }, "name": { "type": "string" }, "detail": { "type": "string" } }
+            "properties": { "kind": { "type": "string" }, "name": { "type": "string" }, "detail": { "type": "string" }, "line": { "type": "integer", "minimum": 1 } }
           }
         },
         "refs": {

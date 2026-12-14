@@ -587,19 +587,28 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   GitHub and GitLab, and arrows derived from facts alone (gRPC clients matched to the elements that serve the
   service; Go imports resolved through go.mod, relative JS imports and Python imports resolved to files). It is the
   first form of the query layer of section 7; it is built on demand and never stored.
-- The viewer (`viewer/`) shows actors, the system and externals as nested boxes, grouped by kind, that open in place.
-  Arrows go to the nearest box on screen (the gateway rule: an arrow to something inside a closed box ends at that
-  box, and arrows that share both ends are merged with a count). Map relations are solid, derived arrows dashed and
-  off by default, deploy arrows off by default. Clicking a box opens its page: summary, details, relations both ways
-  with evidence linked to the lines on the web host, children, facts, derived arrows, owned patterns and files.
-  Clicking an arrow lists what it stands for. Search covers element names, ids, summaries and file paths.
+- The viewer (`viewer/`) draws the map on a canvas you pan and zoom. Cards open in place, and below the map's own
+  levels each card opens into its code: folders (chains folded), then files listing what they declare (types,
+  classes, functions, methods, with lines), with import and gRPC arrows between files. The layout is the Eclipse
+  Layout Kernel (elkjs, vendored in `viewer/vendor/`): layered along the arrows, nested boxes laid out with their
+  contents, arrows routed at right angles with labels ("calls · gRPC", "writes · SQL"). An arrow to something inside
+  a closed card ends at that card and names its real target ("calls · gRPC → Cart store"); arrows that share both
+  ends merge with a count. Hovering or selecting a card highlights its arrows and neighbours. Map relations are
+  solid and coloured by kind; derived arrows and deploy arrows are off by default; infrastructure cards can be
+  hidden. Clicking a card opens its page: summary, details, relations both ways with evidence linked to the lines on
+  the web host, children, facts, derived arrows, owned patterns and files; a file's page lists its declarations,
+  each linked to its line. Clicking an arrow lists what it stands for. Search covers element names, ids, summaries
+  and file paths.
+- The code extractors (go@3, js@2, ts@2, python@2, java@2, csharp@2) record declarations with their line, so the
+  file level needs no second pass.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
-- **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React. It is small, it is
-  embedded in the Go binary, and it keeps the tool's no-toolchain build (`go build` is all it takes). Revisit if the
-  timeline and time travel (Phase B) outgrow it.
-- Layout is the browser's own flow (sorted by kind, then name), so boxes stay put while the map doesn't change.
-  Positions keyed by element id across time (section 8) come with Phase B.
+- **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React, plus one vendored
+  file, elkjs (EPL-2.0), because a layered, nested, orthogonal layout is a research-grade problem not worth
+  rewriting. It keeps the tool's no-toolchain build (`go build` is all it takes). Revisit if the timeline and time
+  travel (Phase B) outgrow it.
+- The layout is deterministic for a given map and set of open cards. Positions keyed by element id across time
+  (section 8) come with Phase B.
 
 **Phase B: full history (one repo).** This adds the key-moment design on top of Phase A.
 - pass 1 signals, scoring and agent review of candidates;

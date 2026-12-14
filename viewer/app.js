@@ -1,157 +1,408 @@
-// Ortel viewer: reads window.ORTEL_DATA (written by `ortel build-site` or served by `ortel serve`) and draws the
-// map as nested boxes you open in place, with arrows routed to the nearest box on screen. Plain JS, no build step.
+// Ortel viewer: reads window.ORTEL_DATA (written by `ortel build-site` or served by `ortel serve`) and draws the map
+// on a canvas you pan and zoom. Cards open in place; the layout (vendor/elk.bundled.js, the Eclipse Layout Kernel)
+// layers them along the arrows and routes the arrows at right angles. Plain JS, no build step.
 {
   const D = window.ORTEL_DATA;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const KIND_ORDER = ['system', 'container', 'component', 'interface', 'datastore', 'infra_resource', 'external', 'actor'];
-  const KIND_NAME = { system: 'system', container: 'container', component: 'component', interface: 'interface', datastore: 'datastore', infra_resource: 'infrastructure', external: 'external system', actor: 'person' };
-  const GROUP_NAME = { container: 'Containers', component: 'Components', interface: 'Interfaces', datastore: 'Datastores', infra_resource: 'Infrastructure' };
+  const KIND_ORDER = ['system', 'container', 'component', 'interface', 'datastore', 'infra_resource', 'external', 'actor', 'folder', 'file'];
+  const KIND_NAME = { system: 'System', container: 'Container', component: 'Component', interface: 'Interface', datastore: 'Datastore', infra_resource: 'Infrastructure', external: 'External system', actor: 'Person', folder: 'Folder', file: 'File' };
+  const SYM_SHOWN = 8;
+  const CARD_W = 250;
   const store = {
     get(k, d) { try { const v = localStorage.getItem('ortel:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem('ortel:' + k, JSON.stringify(v)); } catch { /* storage off: fine */ } },
   };
 
   if (!D || !Array.isArray(D.elements)) {
-    $('#boxes').innerHTML = '<p class="empty">No map data found. Build the site with <code>ortel build-site</code> or run <code>ortel serve</code>.</p>';
+    $('#status').textContent = 'No map data found. Build the site with `ortel build-site` or run `ortel serve`.';
+  } else if (typeof ELK === 'undefined') {
+    $('#status').textContent = 'The layout engine (vendor/elk.bundled.js) did not load.';
   } else {
     start();
   }
 
   function start() {
-    const byId = new Map(D.elements.map((e) => [e.id, e]));
+    const elk = new ELK();
+    // Map elements and the code level below them (folders and files) share one tree.
+    const code = (D.code || []).map((c) => ({ ...c, code: true, summary: '' }));
+    const byId = new Map([...D.elements, ...code].map((e) => [e.id, e]));
     const kids = new Map();
     const order = (a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-    for (const e of [...D.elements].sort(order)) {
+    for (const e of [...D.elements, ...code].sort(order)) {
       const p = e.parent || '';
       if (!kids.has(p)) kids.set(p, []);
       kids.get(p).push(e.id);
     }
     const children = (id) => kids.get(id) || [];
+    const mapKids = (id) => children(id).filter((c) => !byId.get(c).code);
     const ancestors = (id) => { const out = []; for (let p = byId.get(id)?.parent; p; p = byId.get(p)?.parent) out.push(p); return out; };
     const isAncestor = (a, b) => ancestors(b).includes(a);
+    const within = (x, root) => x === root || isAncestor(root, x);
+    const name = (id) => byId.get(id)?.name || id;
     const filesOf = new Map();
     for (const f of D.files || []) if (f.owner) { if (!filesOf.has(f.owner)) filesOf.set(f.owner, []); filesOf.get(f.owner).push(f); }
 
     const scope = (D.project?.name || 'x') + ':' + (D.repo?.commit || '');
     const tops = children('');
-    let open = new Set(store.get('open:' + scope, tops.filter((id) => byId.get(id).kind === 'system')));
-    let sel = '';
-    let edgeSel = null;
-    const tDerived = $('#t-derived'), tDeploy = $('#t-deploy');
+    const systems = tops.filter((id) => byId.get(id).kind === 'system');
+    let open = new Set(store.get('open:' + scope, systems));
+    let sel = '', hover = '', edgeSel = -1;
+    let dir = store.get('dir', 'RIGHT');
+    const tDerived = $('#t-derived'), tDeploy = $('#t-deploy'), tInfra = $('#t-infra');
     tDerived.checked = store.get('derived', false);
     tDeploy.checked = store.get('deploy', false);
+    tInfra.checked = store.get('infra', true);
 
     // Header.
     $('#pname').textContent = D.project?.title || D.project?.name || 'Ortel';
-    document.title = ($('#pname').textContent) + ' map';
+    document.title = $('#pname').textContent + ' map';
     const short = (D.repo?.commit || '').slice(0, 12);
     $('#repo').innerHTML = esc(D.repo?.id || '') + (short ? ' at ' + (D.repo.web ? `<a href="${esc(D.repo.web)}" target="_blank" rel="noopener">${esc(short)}</a>` : esc(short)) : '');
 
-    // Boxes.
-    function boxHTML(id) {
-      const e = byId.get(id);
-      const cs = children(id);
-      const isOpen = cs.length > 0 && open.has(id);
-      const meta = [KIND_NAME[e.kind] || e.kind];
-      if (e.filesTotal) meta.push(e.filesTotal + (e.filesTotal === 1 ? ' file' : ' files'));
-      if (cs.length && !isOpen) meta.push(cs.length + ' inside');
-      let h = `<div class="box k-${esc(e.kind)}${isOpen ? ' open' : ''}${id === sel ? ' sel' : ''}" data-id="${esc(id)}" style="--k:var(--c-${esc(e.kind)})">`;
-      h += `<div class="hd"><button type="button" class="tw${cs.length ? '' : ' leaf'}" aria-label="${isOpen ? 'Close' : 'Open'} ${esc(e.name)}" aria-expanded="${isOpen}">${isOpen ? '▾' : '▸'}</button>`;
-      h += `<span class="nm" title="${esc(e.summary)}">${esc(e.name)}</span><span class="meta">${esc(meta.join(' · '))}</span></div>`;
-      if (isOpen) {
-        h += '<div class="kids">';
-        const groups = new Map();
-        for (const c of cs) { const k = byId.get(c).kind; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
-        for (const [k, ids] of groups) {
-          h += `<div class="grp">${groups.size > 1 || e.kind === 'system' ? `<p class="lbl">${esc(GROUP_NAME[k] || k)}</p>` : ''}${ids.map(boxHTML).join('')}</div>`;
-        }
-        h += '</div>';
+    // ---- What is on screen -------------------------------------------------------------------------------------
+    const shown = (id) => tInfra.checked || byId.get(id).kind !== 'infra_resource';
+    const visKids = (id) => children(id).filter(shown);
+    const isGroup = (id) => open.has(id) && visKids(id).length > 0;
+    // The card an element is drawn in: itself, or the nearest closed ancestor (the gateway).
+    function gate(id) {
+      if (!byId.has(id)) return '';
+      const chain = [id, ...ancestors(id)].reverse(); // top first
+      for (const x of chain) {
+        if (!shown(x)) return '';
+        if (!isGroup(x)) return x;
       }
-      return h + '</div>';
+      return id;
     }
-
-    function render() {
-      const lane = (label, ids) => ids.length ? `<div class="lane">${label ? `<p class="lbl">${esc(label)}</p>` : ''}${ids.map(boxHTML).join('')}</div>` : '';
-      const by = (k) => tops.filter((id) => byId.get(id).kind === k);
-      const rest = tops.filter((id) => !['actor', 'external'].includes(byId.get(id).kind));
-      $('#boxes').innerHTML = lane('People', by('actor')) + lane('', rest) + lane('External systems', by('external')) || '<p class="empty">The map has no elements.</p>';
-      store.set('open:' + scope, [...open]);
-      drawEdges();
+    function wireType(it) {
+      if (it.derived) return 'derived';
+      if (it.codeLink) return 'code';
+      const k = it.r.kind;
+      if (k === 'calls' || k === 'publishes' || k === 'subscribes') return 'calls';
+      if (k === 'reads' || k === 'writes') return 'data';
+      if (k === 'deploys' || k === 'runs_on') return 'deploys';
+      return 'other';
     }
-
-    // Edges: every map relation (and, if asked, every derived arrow) is drawn between the nearest boxes on screen.
-    function visible(id) {
-      for (let x = id; x; x = byId.get(x)?.parent) {
-        const anc = ancestors(x);
-        if (anc.every((a) => open.has(a))) return x;
-      }
-      return '';
-    }
-    function edgeList() {
+    function wires() {
       const list = [];
       for (const r of D.relations || []) {
-        if (r.kind === 'deploys' && !tDeploy.checked) continue;
-        list.push({ type: r.kind === 'deploys' ? 'deploys' : 'rel', r });
+        if ((r.kind === 'deploys' || r.kind === 'runs_on') && !tDeploy.checked) continue;
+        list.push({ r, derived: false });
       }
-      if (tDerived.checked) for (const d of D.derived || []) list.push({ type: 'derived', r: d });
+      if (tDerived.checked) for (const d of D.derived || []) list.push({ r: d, derived: true });
+      for (const l of D.codeLinks || []) list.push({ r: l, codeLink: true });
       const agg = new Map();
       for (const it of list) {
-        const a = visible(it.r.from), b = visible(it.r.to);
+        const a = gate(it.r.from), b = gate(it.r.to);
         if (!a || !b || a === b || isAncestor(a, b) || isAncestor(b, a)) continue;
-        const k = a + '\n' + b + '\n' + it.type;
-        if (!agg.has(k)) agg.set(k, { a, b, type: it.type, items: [] });
+        // Links between files show only once a card is open down to its code; above that, map relations speak.
+        if (it.codeLink && !byId.get(a).code && !byId.get(b).code) continue;
+        const type = wireType(it);
+        const k = a + '\n' + b + '\n' + type;
+        if (!agg.has(k)) agg.set(k, { a, b, type, items: [] });
         agg.get(k).items.push(it);
       }
-      return [...agg.values()];
+      return [...agg.values()].map((w, i) => ({ ...w, id: 'w' + i, label: wireLabel(w) }));
     }
-    let edges = [];
-    function drawEdges() {
-      const svg = $('#edges');
-      const stage = $('#stage').getBoundingClientRect();
-      const rects = new Map();
-      for (const el of document.querySelectorAll('.box')) {
-        const r = el.querySelector('.hd').getBoundingClientRect();
-        const full = el.getBoundingClientRect();
-        // Open boxes connect at their header; closed ones at the whole box.
-        const use = el.classList.contains('open') ? r : full;
-        rects.set(el.dataset.id, { x: use.left - stage.left, y: use.top - stage.top, w: use.width, h: use.height });
-      }
-      edges = edgeList();
-      const touches = (g) => sel && g.items.some((it) => [it.r.from, it.r.to].some((x) => x === sel || isAncestor(sel, x)));
-      let h = '<defs>' + ['soft', 'hot'].map((n) => `<marker id="m-${n}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${n === 'hot' ? 'var(--accent)' : 'var(--soft)'}"/></marker>`).join('') + '</defs>';
-      edges.forEach((g, i) => {
-        const A = rects.get(g.a), B = rects.get(g.b);
-        if (!A || !B) return;
-        const ca = { x: A.x + A.w / 2, y: A.y + A.h / 2 }, cb = { x: B.x + B.w / 2, y: B.y + B.h / 2 };
-        const p1 = border(A, ca, cb), p2 = border(B, cb, ca);
-        const dx = p2.x - p1.x, dy = p2.y - p1.y, len = Math.hypot(dx, dy) || 1;
-        const bend = Math.min(60, len * 0.15);
-        const mx = (p1.x + p2.x) / 2 - (dy / len) * bend, my = (p1.y + p2.y) / 2 + (dx / len) * bend;
-        const d = `M${p1.x.toFixed(1)},${p1.y.toFixed(1)}Q${mx.toFixed(1)},${my.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-        const hot = edgeSel === i || touches(g);
-        const cls = `e ${g.type === 'derived' ? 'derived' : g.type === 'deploys' ? 'deploys' : ''}${hot ? ' hot' : (sel || edgeSel != null) ? ' cold' : ''}`;
-        const tip = g.items.map((it) => `${byId.get(it.r.from)?.name || it.r.from} ${it.type === 'derived' ? it.r.kind : it.r.kind} ${byId.get(it.r.to)?.name || it.r.to}`).join('\n');
-        h += `<path class="${cls}" d="${d}" marker-end="url(#m-${hot ? 'hot' : 'soft'})"/>`;
-        h += `<path class="hit" data-edge="${i}" d="${d}"><title>${esc(tip)}</title></path>`;
-        if (g.items.length > 1) h += `<text class="n" x="${(0.25 * p1.x + 0.5 * mx + 0.25 * p2.x).toFixed(1)}" y="${(0.25 * p1.y + 0.5 * my + 0.25 * p2.y + 4).toFixed(1)}" text-anchor="middle">${g.items.length}</text>`;
-      });
-      svg.innerHTML = h;
-      for (const el of document.querySelectorAll('.box')) {
-        const id = el.dataset.id;
-        el.classList.toggle('sel', id === sel);
-      }
+    function verb(it) {
+      if (it.derived) return it.r.kind === 'grpc' ? 'gRPC client' : 'imports';
+      if (it.codeLink) return it.r.kind === 'grpc' ? 'gRPC ' + it.r.labels.join(', ') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
+      const p = it.r.protocol;
+      return p ? `${it.r.kind} · ${p.length <= 5 ? p.toUpperCase().replace('GRPC', 'gRPC') : p}` : it.r.kind;
     }
-    function border(R, c, t) {
-      const dx = t.x - c.x, dy = t.y - c.y;
-      if (!dx && !dy) return c;
-      const s = Math.min(dx ? (R.w / 2) / Math.abs(dx) : Infinity, dy ? (R.h / 2) / Math.abs(dy) : Infinity);
-      return { x: c.x + dx * s, y: c.y + dy * s };
+    function wireLabel(w) {
+      if (w.items.length === 1) {
+        const it = w.items[0];
+        const into = it.r.to !== w.b ? ' → ' + name(it.r.to) : '';
+        const from = it.r.from !== w.a ? name(it.r.from) + ': ' : '';
+        return from + verb(it) + into;
+      }
+      const counts = new Map();
+      for (const it of w.items) { const v = it.codeLink ? (it.r.kind === 'grpc' ? 'gRPC' : 'imports') : it.derived ? verb(it) : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
+      return [...counts].map(([v, n]) => `${n} ${v}`).join(', ');
     }
 
-    // Panel.
+    // ---- Cards ---------------------------------------------------------------------------------------------------
+    function codeCard(e, group) {
+      const cs = visKids(e.id);
+      let h = `<div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}`;
+      if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
+      h += `</div><div class="nm">${esc(e.name)}</div>`;
+      if (e.kind === 'folder' && !group) {
+        const ins = cs.slice(0, 4).map((c) => `<span class="in">${esc(name(c))}</span>`);
+        if (cs.length > 4) ins.push(`<span class="in">+${cs.length - 4}</span>`);
+        h += `<div class="ft"><span>${e.files} ${e.files === 1 ? 'file' : 'files'}</span>${ins.join('')}</div>`;
+      }
+      if (e.kind === 'file' && e.symbols?.length) {
+        h += '<ul class="syms">' + e.symbols.slice(0, SYM_SHOWN).map((x) => `<li><span class="sk">${esc(x.kind)}</span> ${esc(x.name)}</li>`).join('') + '</ul>';
+        if (e.symbols.length > SYM_SHOWN) h += `<div class="ft">+${e.symbols.length - SYM_SHOWN} more</div>`;
+      }
+      return h;
+    }
+    function cardHTML(id, group) {
+      const e = byId.get(id);
+      if (e.code) return codeCard(e, group);
+      const cs = visKids(id);
+      const tech = (e.tech || []).slice(0, 4).join(' · ');
+      let h = `<div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
+      if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
+      h += `</div><div class="nm">${esc(e.name)}</div><p class="sm">${esc(e.summary)}</p>`;
+      if (!group) {
+        const ft = [];
+        if (e.filesTotal) ft.push(`<span>${e.filesTotal} ${e.filesTotal === 1 ? 'file' : 'files'}</span>`);
+        const ins = cs.slice(0, 3).map((c) => `<span class="in">${esc(name(c))}</span>`);
+        if (cs.length > 3) ins.push(`<span class="in">+${cs.length - 3}</span>`);
+        if (!mapKids(id).length && cs.length) ins.splice(0, ins.length, `<span class="in">code: ${cs.length} ${cs.length === 1 ? 'entry' : 'entries'}</span>`);
+        if (ft.length || ins.length) h += `<div class="ft">${ft.join('')}${ins.join('')}</div>`;
+      }
+      return h;
+    }
+    function nodeClass(id, group) {
+      return `node k-${byId.get(id).kind}${group ? ' group' : ''}`;
+    }
+    // Measures every card (and every open card's header) at its real width, for the layout.
+    function measure(ids) {
+      const m = $('#measure');
+      m.innerHTML = ids.map(({ id, group }) => `<div class="${nodeClass(id, group)}" style="position:static;width:${group ? 760 : CARD_W}px" data-id="${esc(id)}">${cardHTML(id, group)}</div>`).join('');
+      const out = new Map();
+      for (const el of m.children) out.set(el.dataset.id, Math.ceil(el.offsetHeight));
+      m.innerHTML = '';
+      return out;
+    }
+
+    // ---- Layout --------------------------------------------------------------------------------------------------
+    let laid = null, current = [], seq = 0;
+    async function layout(anchor) {
+      const my = ++seq;
+      const visible = [];
+      const walk = (id) => { if (!shown(id)) return; const g = isGroup(id); visible.push({ id, group: g }); if (g) visKids(id).forEach(walk); };
+      tops.forEach(walk);
+      const sizes = measure(visible);
+      const node = (id) => {
+        const e = byId.get(id);
+        const opts = {};
+        if (e.kind === 'actor') opts['elk.layered.layering.layerConstraint'] = 'FIRST';
+        if (isGroup(id)) {
+          opts['elk.padding'] = `[top=${sizes.get(id) + 18},left=18,bottom=18,right=18]`;
+          return { id, layoutOptions: opts, children: visKids(id).map(node) };
+        }
+        return { id, width: CARD_W, height: sizes.get(id), layoutOptions: opts };
+      };
+      const ws = wires();
+      const graph = {
+        id: '__root',
+        layoutOptions: {
+          'elk.algorithm': 'layered',
+          'elk.direction': dir,
+          'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+          'elk.edgeRouting': 'ORTHOGONAL',
+          'elk.json.edgeCoords': 'ROOT',
+          'elk.json.shapeCoords': 'ROOT',
+          'elk.spacing.nodeNode': '36',
+          'elk.layered.spacing.nodeNodeBetweenLayers': '70',
+          'elk.spacing.edgeNode': '22',
+          'elk.spacing.edgeEdge': '14',
+          'elk.layered.spacing.edgeNodeBetweenLayers': '24',
+          'elk.layered.spacing.edgeEdgeBetweenLayers': '14',
+          'elk.spacing.edgeLabel': '6',
+          'elk.edgeLabels.inline': 'true',
+          'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+          'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+          'elk.spacing.componentComponent': '48',
+          'elk.padding': '[top=40,left=40,bottom=40,right=40]',
+        },
+        children: tops.filter(shown).map(node),
+        edges: ws.map((w) => ({ id: w.id, sources: [w.a], targets: [w.b], labels: [{ id: w.id + 'l', text: w.label, width: textW(w.label) + 14, height: 20 }] })),
+      };
+      const before = anchor ? screenOf(anchor) : null;
+      let res;
+      try {
+        res = await elk.layout(graph);
+      } catch (err) {
+        $('#status').hidden = false;
+        $('#status').textContent = 'The layout failed: ' + err.message;
+        return;
+      }
+      if (my !== seq) return; // a newer layout started meanwhile
+      laid = res;
+      current = ws;
+      draw();
+      $('#status').hidden = true;
+      store.set('open:' + scope, [...open]);
+      if (before) { const after = screenOf(anchor); if (after) { view.x += before.x - after.x; view.y += before.y - after.y; apply(); } }
+    }
+    const ctx = document.createElement('canvas').getContext('2d');
+    function textW(s) { ctx.font = '600 11px Inter, system-ui, sans-serif'; return Math.ceil(ctx.measureText(s).width); }
+
+    // ---- Drawing -------------------------------------------------------------------------------------------------
+    const boxes = new Map(); // id -> {x,y,w,h}
+    function draw() {
+      boxes.clear();
+      const groups = [], leaves = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          boxes.set(c.id, { x: c.x, y: c.y, w: c.width, h: c.height });
+          (c.children && c.children.length ? groups : leaves).push(c);
+          walk(c);
+        }
+      };
+      walk(laid);
+      const card = (c, group) => `<div class="${nodeClass(c.id, group)}" data-id="${esc(c.id)}" style="left:${c.x}px;top:${c.y}px;width:${c.width}px;height:${c.height}px;--k:var(--c-${esc(byId.get(c.id).kind)})">${cardHTML(c.id, group)}</div>`;
+      $('#nodes').innerHTML = groups.map((c) => card(c, true)).join('') + leaves.map((c) => card(c, false)).join('');
+
+      const svg = $('#wires');
+      svg.setAttribute('width', laid.width);
+      svg.setAttribute('height', laid.height);
+      const byWire = new Map((laid.edges || []).map((e) => [e.id, e]));
+      let h = '<defs>' + ['calls', 'data', 'deploys', 'derived', 'code', 'other', 'hot'].map((t) =>
+        `<marker id="ah-${t}" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5L10,5L0,9.5z" style="fill:${t === 'hot' ? 'var(--accent)' : `var(--w-${t})`}"/></marker>`).join('') + '</defs>';
+      let labels = '';
+      current.forEach((w, i) => {
+        const e = byWire.get(w.id);
+        if (!e || !e.sections) return;
+        const d = e.sections.map((s) => rounded([s.startPoint, ...(s.bendPoints || []), s.endPoint], 8)).join(' ');
+        const gated = w.items.some((it) => it.r.to !== w.b);
+        const end = e.sections[e.sections.length - 1].endPoint;
+        h += `<g class="w" data-w="${i}"><path class="wire ${w.type}${w.items.length > 1 ? ' agg' : ''}" d="${d}" marker-end="url(#ah-${w.type})"/>`;
+        if (gated) h += `<circle class="gate" cx="${end.x}" cy="${end.y}" r="0"/>`;
+        h += `<path class="hit" d="${d}"><title>${esc(w.items.map((it) => `${name(it.r.from)} ${verb(it)} ${name(it.r.to)}`).join('\n'))}</title></path></g>`;
+        const l = e.labels && e.labels[0];
+        if (l) labels += `<g class="lbl" data-w="${i}"><rect x="${l.x}" y="${l.y}" width="${l.width}" height="${l.height}" rx="5"/><text x="${l.x + 7}" y="${l.y + 14}">${esc(l.text)}</text></g>`;
+      });
+      svg.innerHTML = h + labels;
+      highlight();
+    }
+    function rounded(pts, r) {
+      let d = `M${pts[0].x},${pts[0].y}`;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const p = pts[i - 1], c = pts[i], n = pts[i + 1];
+        const d1 = Math.hypot(c.x - p.x, c.y - p.y), d2 = Math.hypot(n.x - c.x, n.y - c.y);
+        const k = Math.min(r, d1 / 2, d2 / 2);
+        const a = { x: c.x - ((c.x - p.x) / d1) * k, y: c.y - ((c.y - p.y) / d1) * k };
+        const b = { x: c.x + ((n.x - c.x) / d2) * k, y: c.y + ((n.y - c.y) / d2) * k };
+        d += `L${a.x},${a.y}Q${c.x},${c.y} ${b.x},${b.y}`;
+      }
+      const z = pts[pts.length - 1];
+      return d + `L${z.x},${z.y}`;
+    }
+    // Highlights what the hovered or selected card connects to; everything else fades.
+    function highlight() {
+      const focus = hover || sel;
+      const hotW = new Set(), hotN = new Set();
+      if (edgeSel >= 0 && current[edgeSel]) { hotW.add(edgeSel); hotN.add(current[edgeSel].a); hotN.add(current[edgeSel].b); }
+      if (focus) {
+        hotN.add(focus);
+        current.forEach((w, i) => {
+          if (w.a === focus || w.b === focus || w.items.some((it) => within(it.r.from, focus) || within(it.r.to, focus))) {
+            hotW.add(i); hotN.add(w.a); hotN.add(w.b);
+          }
+        });
+      }
+      const any = hotW.size > 0 || !!focus;
+      for (const g of document.querySelectorAll('#wires g.w, #wires g.lbl')) {
+        const i = Number(g.dataset.w);
+        const hot = hotW.has(i);
+        g.classList.toggle('dim', any && !hot);
+        g.classList.toggle('hot', hot);
+        const p = g.querySelector('.wire');
+        if (p) { p.classList.toggle('hot', hot); p.setAttribute('marker-end', `url(#ah-${hot ? 'hot' : current[i].type})`); }
+      }
+      for (const n of document.querySelectorAll('#nodes .node')) {
+        const id = n.dataset.id;
+        const related = hotN.has(id) || [...hotN].some((h) => isAncestor(id, h));
+        n.classList.toggle('dim', any && !related && !n.classList.contains('group'));
+        n.classList.toggle('hot', any && hotN.has(id) && id !== sel);
+        n.classList.toggle('sel', id === sel);
+      }
+    }
+
+    // ---- Pan and zoom --------------------------------------------------------------------------------------------
+    const canvas = $('#canvas'), world = $('#world');
+    const view = store.get('view:' + scope, null) || { x: 0, y: 0, k: 1 };
+    let fitted = !!store.get('view:' + scope, null);
+    function apply() {
+      world.style.transform = `translate(${view.x}px,${view.y}px) scale(${view.k})`;
+      $('#z-val').textContent = Math.round(view.k * 100) + '%';
+      store.set('view:' + scope, view);
+    }
+    function zoomAt(k, cx, cy) {
+      k = Math.min(2.5, Math.max(0.15, k));
+      view.x = cx - ((cx - view.x) * k) / view.k;
+      view.y = cy - ((cy - view.y) * k) / view.k;
+      view.k = k;
+      apply();
+    }
+    function fit(maxK = 1) {
+      if (!laid) return;
+      const r = canvas.getBoundingClientRect();
+      const k = Math.min(maxK, (r.width - 32) / laid.width, (r.height - 32) / laid.height);
+      view.k = Math.max(0.15, k);
+      view.x = (r.width - laid.width * view.k) / 2;
+      view.y = Math.max(16, (r.height - laid.height * view.k) / 2);
+      apply();
+    }
+    // First view: the whole map if it is readable that way, else its start at a readable size.
+    function firstView() {
+      const r = canvas.getBoundingClientRect();
+      const k = Math.min(1, (r.width - 32) / laid.width, (r.height - 32) / laid.height);
+      if (k >= 0.6) fit();
+      else { view.k = 0.75; view.x = 16; view.y = 16; apply(); }
+    }
+    function screenOf(id) {
+      const b = boxes.get(id);
+      return b ? { x: view.x + b.x * view.k, y: view.y + b.y * view.k } : null;
+    }
+    function centerOn(id) {
+      const b = boxes.get(id);
+      if (!b) return;
+      const r = canvas.getBoundingClientRect();
+      if (view.k < 0.6) view.k = 0.8;
+      view.x = r.width / 2 - (b.x + b.w / 2) * view.k;
+      view.y = r.height / 2 - (b.y + Math.min(b.h, 200) / 2) * view.k;
+      apply();
+    }
+    const pts = new Map();
+    let dragged = false, pinch = null;
+    canvas.addEventListener('pointerdown', (ev) => {
+      if (ev.target.closest('button, a, input, #zoom')) return;
+      canvas.setPointerCapture(ev.pointerId);
+      pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      dragged = false;
+      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k }; }
+    });
+    canvas.addEventListener('pointermove', (ev) => {
+      const p = pts.get(ev.pointerId);
+      if (!p) return;
+      const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) dragged = true;
+      if (!dragged) return;
+      canvas.classList.add('drag');
+      pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pts.size === 2 && pinch) {
+        const [a, b] = [...pts.values()];
+        const r = canvas.getBoundingClientRect();
+        zoomAt(pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+      } else if (pts.size === 1) {
+        view.x += dx; view.y += dy; apply();
+      }
+    });
+    const up = (ev) => { pts.delete(ev.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) canvas.classList.remove('drag'); };
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      if (ev.ctrlKey || ev.metaKey) zoomAt(view.k * Math.exp(-ev.deltaY * 0.01), ev.clientX - r.left, ev.clientY - r.top);
+      else { view.x -= ev.deltaX; view.y -= ev.deltaY; apply(); }
+    }, { passive: false });
+    const zoomBy = (f) => { const r = canvas.getBoundingClientRect(); zoomAt(view.k * f, r.width / 2, r.height / 2); };
+    $('#z-in').addEventListener('click', () => zoomBy(1.25));
+    $('#z-out').addEventListener('click', () => zoomBy(0.8));
+    $('#z-fit').addEventListener('click', () => fit(1.2));
+
+    // ---- Panel ---------------------------------------------------------------------------------------------------
     const kindChip = (e) => `<span class="kind" style="--k:var(--c-${esc(e.kind)})">${esc(KIND_NAME[e.kind] || e.kind)}</span>`;
-    const elLink = (id) => { const e = byId.get(id); return `<a class="el" data-go="${esc(id)}" href="#${esc(id)}">${esc(e ? e.name : id)}</a>`; };
+    const elLink = (id) => `<a class="el" data-go="${esc(id)}" href="#${esc(id)}">${esc(name(id))}</a>`;
     const fileURL = (p, lines) => {
       if (!D.repo?.web) return '';
       let u = D.repo.web + p.split('/').map(encodeURIComponent).join('/');
@@ -175,37 +426,48 @@
         return '<p>' + inline(block) + '</p>';
       }).join('');
     }
-    function relItem(r, dir) {
-      const other = dir === 'out' ? r.to : r.from;
-      const verb = dir === 'out' ? r.kind : r.kind + ' this, from';
-      return `<li><span class="rk">${esc(verb)}${r.protocol ? ' · ' + esc(r.protocol) : ''}${r.inferred ? ' · inferred' : ''}</span><br>${elLink(other)}${r.summary ? '<br>' + esc(r.summary) : ''}${evList(r.evidence)}</li>`;
-    }
-    function derivedItem(d, dir) {
-      const other = dir === 'out' ? d.to : d.from;
-      return `<li><span class="rk">${esc(d.kind === 'grpc' ? 'gRPC client of' : 'imports code of')}${dir === 'in' ? ' this, from' : ''}</span><br>${elLink(other)}<br><code>${esc(d.labels.join(', '))}</code>${evList(d.evidence)}</li>`;
-    }
+    const relItem = (r, dir) => `<li><span class="rk">${esc(dir === 'out' ? r.kind : r.kind + ' this, from')}${r.protocol ? ' · ' + esc(r.protocol) : ''}${r.inferred ? ' · inferred' : ''}</span><br>${elLink(dir === 'out' ? r.to : r.from)}${r.summary ? '<br>' + esc(r.summary) : ''}${evList(r.evidence)}</li>`;
+    const derivedItem = (d, dir) => `<li><span class="rk">${esc(d.kind === 'grpc' ? 'gRPC client of' : 'imports code of')}${dir === 'in' ? ' this, from' : ''}</span><br>${elLink(dir === 'out' ? d.to : d.from)}<br><code>${esc(d.labels.join(', '))}</code>${evList(d.evidence)}</li>`;
     function fileTree(list, limit) {
-      const shown = list.slice(0, limit);
-      let h = '<ul class="files">', dir = null;
-      for (const f of shown) {
+      const show = list.slice(0, limit);
+      let h = '<ul class="files">', cur = null;
+      for (const f of show) {
         const i = f.path.lastIndexOf('/');
         const d = i < 0 ? '' : f.path.slice(0, i + 1);
-        if (d !== dir) { dir = d; if (d) h += `<li class="dir">${esc(d)}</li>`; }
+        if (d !== cur) { cur = d; if (d) h += `<li class="dir">${esc(d)}</li>`; }
         const u = fileURL(f.path);
-        const name = esc(f.path.slice(i + 1));
-        h += `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${name}</a>` : name}${f.lang ? ` <span class="lang">${esc(f.lang)}</span>` : ''}</li>`;
+        const nm = esc(f.path.slice(i + 1));
+        h += `<li>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${nm}</a>` : nm}${f.lang ? ` <span class="lang">${esc(f.lang)}</span>` : ''}</li>`;
       }
       h += '</ul>';
-      if (list.length > shown.length) h += `<button type="button" class="more" data-more="${list.length}">Show all ${list.length} files</button>`;
+      if (list.length > show.length) h += `<button type="button" class="more" data-more="${list.length}">Show all ${list.length} files</button>`;
       return h;
     }
-    function section(title, body) { return body ? `<h2>${esc(title)}</h2>${body}` : ''; }
+    const section = (title, body) => body ? `<h2>${esc(title)}</h2>${body}` : '';
     const chips = (xs) => xs && xs.length ? `<div class="chips">${xs.map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</div>` : '';
 
+    function codePage(e) {
+      const crumbs = ancestors(e.id).reverse().map(elLink).join(' <span>›</span> ');
+      let h = `<div class="crumb">${crumbs}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}${e.lang ? `<span class="chip">${esc(e.lang)}</span> ` : ''}${e.generated ? '<span class="chip">generated</span>' : ''}</p>`;
+      h += `<p>${e.kind === 'file' ? fileLink(e.path) : `<code>${esc(e.path || '(repository root)')}</code> · ${e.files} files`}</p>`;
+      if (e.kind === 'file') {
+        if (e.symbols?.length) h += section('Declares', `<ul class="files">${e.symbols.map((x) => `<li><span class="lang">${esc(x.kind)}</span> ${x.line && fileURL(e.path) ? `<a href="${esc(fileURL(e.path, String(x.line)))}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}</li>`).join('')}</ul>`);
+        const outs = (D.codeLinks || []).filter((l) => l.from === e.id), ins = (D.codeLinks || []).filter((l) => l.to === e.id);
+        h += section('Uses', outs.length ? `<ul class="rl">${outs.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imports')}</span> <code>${esc(l.labels.join(', '))}</code><br>${elLink(l.to)}</li>`).join('')}</ul>` : '');
+        h += section('Used by', ins.length ? `<ul class="rl">${ins.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imported by')}</span><br>${elLink(l.from)}</li>`).join('')}</ul>` : '');
+      } else {
+        const cs = children(e.id);
+        h += section('Inside', `<ul class="rl">${cs.map((c) => { const x = byId.get(c); return `<li>${kindChip(x)}${elLink(c)}${x.kind === 'folder' ? ` · ${x.files} files` : x.symbols?.length ? ` · ${x.symbols.length} declarations` : ''}</li>`; }).join('')}</ul>`);
+        const into = (D.codeLinks || []).filter((l) => l.to === e.id);
+        h += section('Used by', into.length ? `<ul class="rl">${into.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imported by')}</span><br>${elLink(l.from)}</li>`).join('')}</ul>` : '');
+      }
+      return h;
+    }
     function elementPage(id, fileLimit) {
       const e = byId.get(id);
+      if (e.code) return codePage(e);
       const crumbs = ancestors(id).reverse().map(elLink).join(' <span>›</span> ');
-      let h = `<div class="crumb">${crumbs || '&nbsp;'}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}<code class="id">${esc(e.id)}</code></p>`;
+      let h = `<div class="crumb">${crumbs || '<a data-go="" href="#">Overview</a>'}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}<code class="id">${esc(e.id)}</code></p>`;
       h += `<p>${esc(e.summary)}</p>`;
       if (e.details) h += `<div class="md">${md(e.details)}</div>`;
       h += chips(e.tech);
@@ -230,108 +492,146 @@
       h += section('Evidence', evList(e.evidence));
       return h;
     }
-    function edgePage(g) {
-      let h = `<div class="crumb"><a data-go="" href="#">Overview</a></div><h1>${esc(byId.get(g.a).name)} → ${esc(byId.get(g.b).name)}</h1>`;
-      h += `<p>${g.items.length === 1 ? 'One arrow' : g.items.length + ' arrows'} between these boxes${g.type === 'derived' ? ', found in the code' : ''}.</p><ul class="rl">`;
-      for (const it of g.items) {
+    function wirePage(w) {
+      let h = `<div class="crumb"><a data-go="" href="#">Overview</a></div><h1>${esc(name(w.a))} → ${esc(name(w.b))}</h1>`;
+      h += `<p>${w.items.length === 1 ? 'One arrow' : w.items.length + ' arrows'} between these cards${w.type === 'derived' ? ', found in the code' : ''}.</p><ul class="rl">`;
+      for (const it of w.items) {
         const r = it.r;
-        h += `<li>${elLink(r.from)} <span class="rk">${esc(it.type === 'derived' ? (r.kind === 'grpc' ? 'gRPC client of' : 'imports code of') : r.kind)}${r.protocol ? ' · ' + esc(r.protocol) : ''}</span> ${elLink(r.to)}`;
+        h += `<li>${elLink(r.from)} <span class="rk">${esc(verb(it))}</span> ${elLink(r.to)}`;
         if (r.summary) h += '<br>' + esc(r.summary);
         if (r.labels) h += `<br><code>${esc(r.labels.join(', '))}</code>`;
         h += evList(r.evidence) + '</li>';
       }
       return h + '</ul>';
     }
+    const keyLine = (t, label) => `<li><svg width="40" height="10"><path class="wire ${t}" d="M1,5H31"/><path d="M30,1L39,5L30,9z" style="fill:var(--w-${t})"/></svg>${esc(label)}</li>`;
     function overview() {
       const n = (k) => D.elements.filter((e) => e.kind === k).length;
       const unplaced = (D.files || []).filter((f) => !f.owner).length;
-      let h = `<h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
-      h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a box to read about it; use ▸ to open it in place.</p>`;
+      let h = `<div class="crumb"></div><h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
+      h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; open a card to see what is inside, down to its folders, files and what each file declares. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
-      h += `<p class="key"><svg width="34" height="8"><path d="M0,4H34" stroke="var(--soft)" stroke-width="1.6"/></svg>relation from the map &nbsp; <svg width="34" height="8"><path d="M0,4H34" stroke="var(--c-interface)" stroke-width="1.6" stroke-dasharray="5 4"/></svg>found in the code &nbsp; <svg width="34" height="8"><path d="M0,4H34" stroke="var(--c-infra_resource)" stroke-width="1.6" stroke-dasharray="2 3"/></svg>deploys</p>`;
+      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports and gRPC calls between files (inside open cards)') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
       const a = D.analysis || {};
-      h += section('How this map was made', `<p>Written by an agent following brief <code>${esc(a.brief || '?')}</code> in job <code>${esc(a.job || '?')}</code>${a.tool ? `, ortel ${esc(a.tool)}` : ''}. Every relation and element cites the files it comes from; the CLI checked them against the facts.</p>`);
+      h += section('How this map was made', `<p>Written by an agent following brief <code>${esc(a.brief || '?')}</code> in job <code>${esc(a.job || '?')}</code>${a.tool ? `, ortel ${esc(a.tool)}` : ''}. Every element and relation cites the files it comes from; the CLI checked them against the facts.</p>`);
       h += section('Top level', `<ul class="rl">${tops.map((id) => `<li>${kindChip(byId.get(id))}${elLink(id)}<br>${esc(byId.get(id).summary)}</li>`).join('')}</ul>`);
       return h;
     }
+    const panel = $('#panel');
     function showPanel(fileLimit = 150) {
-      const p = $('#panel');
-      if (edgeSel != null && edges[edgeSel]) p.innerHTML = edgePage(edges[edgeSel]);
-      else if (sel && byId.has(sel)) p.innerHTML = elementPage(sel, fileLimit);
-      else p.innerHTML = overview();
-      p.scrollTop = 0;
+      const body = $('#pbody');
+      if (edgeSel >= 0 && current[edgeSel]) body.innerHTML = wirePage(current[edgeSel]);
+      else if (sel && byId.has(sel)) body.innerHTML = elementPage(sel, fileLimit);
+      else body.innerHTML = overview();
+      panel.scrollTop = 0;
+    }
+    function setPanel(openIt) {
+      panel.hidden = !openIt;
+      $('#p-open').hidden = openIt;
+      store.set('panel', openIt);
     }
 
-    function select(id, reveal) {
+    // ---- Selection and opening -----------------------------------------------------------------------------------
+    async function select(id, reveal) {
       sel = byId.has(id) ? id : '';
-      edgeSel = null;
+      edgeSel = -1;
+      if (sel) setPanel(true);
       if (sel && reveal) {
         let changed = false;
+        if (!shown(sel)) { tInfra.checked = true; store.set('infra', true); changed = true; }
         for (const a of ancestors(sel)) if (!open.has(a)) { open.add(a); changed = true; }
-        if (changed) render();
+        if (changed) await layout();
+        centerOn(sel);
       }
-      drawEdges();
+      highlight();
       showPanel();
-      if (sel && reveal) document.querySelector(`.box[data-id="${CSS.escape(sel)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const want = sel ? '#' + sel : '';
       if (location.hash !== want) history.replaceState(null, '', want || location.pathname + location.search);
     }
+    function toggle(id) {
+      if (open.has(id)) { open.delete(id); for (const d of D.elements) if (isAncestor(id, d.id)) open.delete(d.id); }
+      else open.add(id);
+      layout(id);
+    }
 
-    // Events.
-    $('#boxes').addEventListener('click', (ev) => {
-      const box = ev.target.closest('.box');
-      if (!box) return;
-      const id = box.dataset.id;
-      if (ev.target.closest('.tw')) {
-        open.has(id) ? open.delete(id) : open.add(id);
-        render();
-        return;
-      }
-      if (ev.target.closest('.hd')) select(id === sel ? '' : id, false);
+    // ---- Events --------------------------------------------------------------------------------------------------
+    const nodes = $('#nodes');
+    nodes.addEventListener('click', (ev) => {
+      if (dragged) return;
+      const n = ev.target.closest('.node');
+      if (!n) return;
+      const id = n.dataset.id;
+      if (ev.target.closest('.tw')) { toggle(id); return; }
+      if (n.classList.contains('group') && !ev.target.closest('.hd, .nm, .sm')) { select('', false); return; }
+      select(id === sel ? '' : id, false);
     });
-    $('#boxes').addEventListener('dblclick', (ev) => {
-      const box = ev.target.closest('.box');
-      if (!box || !children(box.dataset.id).length || ev.target.closest('.tw')) return;
-      const id = box.dataset.id;
-      open.has(id) ? open.delete(id) : open.add(id);
-      render();
+    nodes.addEventListener('dblclick', (ev) => {
+      const n = ev.target.closest('.node');
+      if (!n || ev.target.closest('.tw') || !visKids(n.dataset.id).length) return;
+      if (n.classList.contains('group') && !ev.target.closest('.hd, .nm, .sm')) return;
+      toggle(n.dataset.id);
     });
-    $('#edges').addEventListener('click', (ev) => {
-      const t = ev.target.closest('[data-edge]');
-      if (!t) return;
-      edgeSel = Number(t.dataset.edge);
+    nodes.addEventListener('pointerover', (ev) => {
+      const n = ev.target.closest('.node:not(.group)');
+      const id = n ? n.dataset.id : '';
+      if (id !== hover) { hover = id; highlight(); }
+    });
+    nodes.addEventListener('pointerleave', () => { if (hover) { hover = ''; highlight(); } });
+    $('#wires').addEventListener('click', (ev) => {
+      if (dragged) return;
+      const g = ev.target.closest('[data-w]');
+      if (!g) return;
+      edgeSel = Number(g.dataset.w);
       sel = '';
-      drawEdges();
+      setPanel(true);
+      highlight();
       showPanel();
     });
-    $('#panel').addEventListener('click', (ev) => {
+    canvas.addEventListener('click', (ev) => {
+      if (dragged || ev.target.closest('.node, [data-w], #zoom')) return;
+      if (sel || edgeSel >= 0) select('', false);
+    });
+    $('#pbody').addEventListener('click', (ev) => {
       const a = ev.target.closest('[data-go]');
       if (a) { ev.preventDefault(); select(a.dataset.go, true); return; }
       const m = ev.target.closest('[data-more]');
       if (m) showPanel(Number(m.dataset.more));
     });
-    for (const t of [tDerived, tDeploy]) t.addEventListener('change', () => { store.set('derived', tDerived.checked); store.set('deploy', tDeploy.checked); edgeSel = null; drawEdges(); showPanel(); });
-    $('#b-all').addEventListener('click', () => { open = new Set(D.elements.filter((e) => children(e.id).length).map((e) => e.id)); render(); });
-    $('#b-none').addEventListener('click', () => { open = new Set(tops.filter((id) => byId.get(id).kind === 'system')); render(); });
-    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && document.activeElement !== $('#q')) select('', false); });
+    $('#p-close').addEventListener('click', () => setPanel(false));
+    $('#p-open').addEventListener('click', () => { setPanel(true); showPanel(); });
+    for (const t of [tDerived, tDeploy, tInfra]) t.addEventListener('change', () => {
+      store.set('derived', tDerived.checked); store.set('deploy', tDeploy.checked); store.set('infra', tInfra.checked);
+      edgeSel = -1;
+      layout();
+      showPanel();
+    });
+    const dirLabel = () => { $('#b-dir').textContent = dir === 'RIGHT' ? 'Left to right' : 'Top to bottom'; };
+    $('#b-dir').addEventListener('click', async () => { dir = dir === 'RIGHT' ? 'DOWN' : 'RIGHT'; store.set('dir', dir); dirLabel(); await layout(); fit(); });
+    $('#b-all').addEventListener('click', async () => { open = new Set(D.elements.filter((e) => mapKids(e.id).length).map((e) => e.id)); await layout(); fit(); });
+    $('#b-none').addEventListener('click', async () => { open = new Set(systems); await layout(); fit(); });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.target.closest('input')) return;
+      if (ev.key === 'Escape') select('', false);
+      else if (ev.key === '+' || ev.key === '=') zoomBy(1.25);
+      else if (ev.key === '-') zoomBy(0.8);
+      else if (ev.key === '0') fit(1.2);
+    });
     window.addEventListener('hashchange', () => select(decodeURIComponent(location.hash.slice(1)), true));
-    const ro = new ResizeObserver(() => drawEdges());
-    ro.observe($('#boxes'));
 
-    // Search: element names, ids and summaries, then files (which jump to their owner).
+    // Search: element names, ids, tech and summaries, then files (which go to their owner).
     const q = $('#q'), hits = $('#hits');
     let found = [], cur = 0;
     function search() {
       const s = q.value.trim().toLowerCase();
       if (!s) { hits.hidden = true; return; }
-      const els = D.elements.filter((e) => (e.name + ' ' + e.id + ' ' + (e.tech || []).join(' ')).toLowerCase().includes(s))
-        .concat(D.elements.filter((e) => !(e.name + ' ' + e.id).toLowerCase().includes(s) && e.summary.toLowerCase().includes(s)));
+      const head = (e) => (e.name + ' ' + e.id + ' ' + (e.tech || []).join(' ')).toLowerCase();
+      const els = D.elements.filter((e) => head(e).includes(s)).concat(D.elements.filter((e) => !head(e).includes(s) && e.summary.toLowerCase().includes(s)));
       const fs = (D.files || []).filter((f) => f.owner && f.path.toLowerCase().includes(s)).slice(0, 20);
-      found = [...new Set(els)].slice(0, 20).map((e) => ({ id: e.id, h: `${esc(e.name)}<small>${esc(KIND_NAME[e.kind] || e.kind)} · ${esc(e.id)}</small>` }))
-        .concat(fs.map((f) => ({ id: f.owner, h: `<code>${esc(f.path)}</code><small>in ${esc(byId.get(f.owner)?.name || f.owner)}</small>` })));
+      found = els.slice(0, 20).map((e) => ({ id: e.id, h: `${esc(e.name)}<small>${esc(KIND_NAME[e.kind] || e.kind)} · ${esc(e.id)}</small>` }))
+        .concat(fs.map((f) => ({ id: f.owner, h: `<code>${esc(f.path)}</code><small>in ${esc(name(f.owner))}</small>` })));
       cur = 0;
-      hits.innerHTML = found.length ? found.map((x, i) => `<button type="button" data-i="${i}" class="${i === cur ? 'on' : ''}">${x.h}</button>`).join('') : '<p class="empty" style="padding:8px 12px;margin:0">Nothing matches.</p>';
+      hits.innerHTML = found.length ? found.map((x, i) => `<button type="button" data-i="${i}" class="${i === cur ? 'on' : ''}">${x.h}</button>`).join('') : '<p style="padding:8px 12px;margin:0">Nothing matches.</p>';
       hits.hidden = false;
     }
     q.addEventListener('input', search);
@@ -341,15 +641,21 @@
         if (!found.length) return;
         cur = (cur + (ev.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length;
         hits.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === cur));
-      } else if (ev.key === 'Enter' && found[cur]) {
-        select(found[cur].id, true); hits.hidden = true;
-      } else if (ev.key === 'Escape') { q.value = ''; hits.hidden = true; }
+      } else if (ev.key === 'Enter' && found[cur]) { select(found[cur].id, true); hits.hidden = true; }
+      else if (ev.key === 'Escape') { q.value = ''; hits.hidden = true; }
     });
     hits.addEventListener('click', (ev) => { const b = ev.target.closest('[data-i]'); if (b) { select(found[Number(b.dataset.i)].id, true); hits.hidden = true; } });
     document.addEventListener('click', (ev) => { if (!ev.target.closest('#find')) hits.hidden = true; });
 
-    render();
-    const first = decodeURIComponent(location.hash.slice(1));
-    if (first && byId.has(first)) select(first, true); else showPanel();
+    // Go.
+    dirLabel();
+    setPanel(store.get('panel', window.innerWidth > 1000));
+    showPanel();
+    apply();
+    layout().then(() => {
+      if (!fitted) { firstView(); fitted = true; }
+      const first = decodeURIComponent(location.hash.slice(1));
+      if (first && byId.has(first)) select(first, true);
+    });
   }
 }

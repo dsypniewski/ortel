@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/dsypniewski/ortel"
 	"github.com/dsypniewski/ortel/internal/jsonout"
@@ -24,13 +25,15 @@ func DataJS(v *View) ([]byte, error) {
 	return append(out, ";\n"...), nil
 }
 
-// ViewerFiles returns the names of the viewer's own files (index.html, app.js, style.css), sorted.
+// ViewerFiles returns the paths of the viewer's own files (index.html, app.js, style.css, vendor/…), sorted.
 func ViewerFiles() []string {
-	ents, _ := fs.ReadDir(ortel.Viewer, "viewer")
 	var out []string
-	for _, e := range ents {
-		out = append(out, e.Name())
-	}
+	fs.WalkDir(ortel.Viewer, "viewer", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			out = append(out, strings.TrimPrefix(p, "viewer/"))
+		}
+		return nil
+	})
 	sort.Strings(out)
 	return out
 }
@@ -49,7 +52,11 @@ func WriteSite(dir string, v *View) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+		dst := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(dst, b, 0o644); err != nil {
 			return nil, err
 		}
 		written = append(written, name)

@@ -119,7 +119,7 @@ func TestWriteSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(files, ",") != "app.js,index.html,style.css,data.js" {
+	if strings.Join(files, ",") != "app.js,index.html,style.css,vendor/README.md,vendor/elk-LICENSE.md,vendor/elk.bundled.js,data.js" {
 		t.Errorf("files: %v", files)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "data.js"))
@@ -146,4 +146,60 @@ func TestWebLinks(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", url, got, want)
 		}
 	}
+}
+
+func TestCodeLevel(t *testing.T) {
+	m, snap := shop(t)
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "")
+	code := map[string]view.Code{}
+	for _, c := range v.Code {
+		if _, dup := code[c.ID]; dup {
+			t.Errorf("duplicate code id %s", c.ID)
+		}
+		code[c.ID] = c
+	}
+	// Every code node hangs off an element or another code node.
+	for _, c := range v.Code {
+		if _, ok := code[c.Parent]; !ok && m.ElementByID(c.Parent) == nil {
+			t.Errorf("%s: parent %s doesn't exist", c.ID, c.Parent)
+		}
+	}
+	// Frontend has no map children: its files sit right under it, generated code folded into one folder.
+	if c, ok := code["f:src/frontend/main.go"]; !ok || c.Parent != "shop.frontend" {
+		t.Errorf("frontend main.go: %+v", c)
+	} else if !hasSymbol(c.Symbols, "func", "main") {
+		t.Errorf("main.go declarations: %+v", c.Symbols)
+	}
+	if c, ok := code["d:shop.frontend:src/frontend/genproto/"]; !ok || c.Files != 1 || c.Name != "genproto/" {
+		t.Errorf("genproto folder: %+v", c)
+	}
+	// Cart has a map child, so its own files go in a "Code" folder; src/ folds the chain below it.
+	if c, ok := code["c:shop.cart"]; !ok || c.Name != "Code" || c.Parent != "shop.cart" {
+		t.Errorf("cart code folder: %+v", c)
+	}
+	if c := code["f:src/cart/src/CartService.cs"]; !hasSymbol(c.Symbols, "class", "CartService") {
+		t.Errorf("CartService.cs declarations: %+v", c.Symbols)
+	}
+	if c := code["c:shop"]; c.Name != "Other files" {
+		t.Errorf("system's own files: %+v", c)
+	}
+	// The frontend's gRPC client links to the file that serves the service.
+	found := false
+	for _, l := range v.CodeLinks {
+		if l.From == "f:src/frontend/main.go" && l.To == "f:src/cart/src/CartService.cs" && l.Kind == "grpc" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no code link main.go -> CartService.cs: %+v", v.CodeLinks)
+	}
+}
+
+func hasSymbol(syms []view.CodeSymbol, kind, name string) bool {
+	for _, s := range syms {
+		if s.Kind == kind && s.Name == name && s.Line > 0 {
+			return true
+		}
+	}
+	return false
 }

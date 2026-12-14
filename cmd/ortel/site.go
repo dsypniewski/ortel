@@ -104,7 +104,7 @@ func cmdServe(args []string, tool semver.Version, out io.Writer) error {
 
 // siteHandler serves the viewer, building data.js on every request so edits to the map show on reload.
 func siteHandler(load func() (*view.View, error)) http.Handler {
-	types := map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+	types := map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".md": "text/plain; charset=utf-8"}
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(rw, "only GET", http.StatusMethodNotAllowed)
@@ -125,7 +125,7 @@ func siteHandler(load func() (*view.View, error)) http.Handler {
 				http.Error(rw, err.Error(), http.StatusInternalServerError)
 				return
 			}
-		} else if body, err = view.ViewerFile(name); err != nil || strings.Contains(name, "/") {
+		} else if body, err = view.ViewerFile(name); err != nil {
 			http.NotFound(rw, r)
 			return
 		}

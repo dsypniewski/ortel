@@ -111,6 +111,6 @@ templates/           what `ortel init` writes
 briefs/              agent briefs per job kind (embedded in the binary)
 skills/ortel/        the /ortel skill for Claude Code
 .claude-plugin/      Claude Code plugin and marketplace manifests
-viewer/              the static viewer: plain HTML, CSS and JavaScript, embedded in the binary
+viewer/              the static viewer: plain HTML, CSS and JavaScript plus vendored elkjs, embedded in the binary
 docs/design.md       the design
 ```

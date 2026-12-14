@@ -36,6 +36,7 @@ type Symbol struct {
 	Kind   string `json:"kind"` // see SymbolKinds
 	Name   string `json:"name"`
 	Detail string `json:"detail,omitempty"`
+	Line   int    `json:"line,omitempty"` // where it is declared, for code declarations
 }
 
 // Ref is something a file points at.
@@ -55,6 +56,8 @@ var (
 		"docker-stage",
 		"workflow-job",
 		"build-artifact", // skaffold: Name is the image, Detail the build context
+		// Code declarations (with Line): Name is "Type.method" for methods.
+		"type", "class", "interface", "func", "method",
 	}
 	RefKinds = []string{
 		"env-read",    // the code reads this environment variable
@@ -119,7 +122,10 @@ func (f *Facts) normalize() {
 	})
 	f.Deps = slices.Compact(f.Deps)
 	slices.SortFunc(f.Symbols, func(a, b Symbol) int {
-		return strings.Compare(a.Kind+"\x00"+a.Name+"\x00"+a.Detail, b.Kind+"\x00"+b.Name+"\x00"+b.Detail)
+		if c := strings.Compare(a.Kind+"\x00"+a.Name+"\x00"+a.Detail, b.Kind+"\x00"+b.Name+"\x00"+b.Detail); c != 0 {
+			return c
+		}
+		return a.Line - b.Line
 	})
 	f.Symbols = slices.Compact(f.Symbols)
 	slices.SortFunc(f.Refs, func(a, b Ref) int { return strings.Compare(a.Kind+"\x00"+a.Value, b.Kind+"\x00"+b.Value) })
@@ -132,9 +138,11 @@ func (f *Facts) ref(kind, value string) {
 	}
 }
 
-func (f *Facts) sym(kind, name, detail string) {
+func (f *Facts) sym(kind, name, detail string) { f.symAt(kind, name, detail, 0) }
+
+func (f *Facts) symAt(kind, name, detail string, line int) {
 	if name != "" {
-		f.Symbols = append(f.Symbols, Symbol{Kind: kind, Name: name, Detail: detail})
+		f.Symbols = append(f.Symbols, Symbol{Kind: kind, Name: name, Detail: detail, Line: line})
 	}
 }
 

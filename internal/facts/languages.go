@@ -13,7 +13,7 @@ import (
 // ---------- JavaScript / TypeScript ----------
 
 var jsExtractor = &Extractor{
-	ID: "js", Version: 1,
+	ID: "js", Version: 2,
 	Match: func(p string) bool {
 		switch ext(p) {
 		case ".js", ".mjs", ".cjs", ".jsx":
@@ -25,7 +25,7 @@ var jsExtractor = &Extractor{
 }
 
 var tsExtractor = &Extractor{
-	ID: "ts", Version: 1,
+	ID: "ts", Version: 2,
 	Match: func(p string) bool {
 		switch ext(p) {
 		case ".ts", ".tsx", ".mts", ".cts":
@@ -58,6 +58,9 @@ func extractJS(src []byte, lang string) Facts {
 	}
 	for _, m := range jsRouteRe.FindAllStringSubmatch(s, -1) {
 		f.ref("http-route", m[1])
+	}
+	if !f.Generated {
+		jsDecls(&f, s)
 	}
 	f.normalize()
 	return f
@@ -103,7 +106,7 @@ func extractPackageJSON(src []byte) Facts {
 // ---------- Python ----------
 
 var pythonExtractor = &Extractor{
-	ID: "python", Version: 1,
+	ID: "python", Version: 2,
 	Match:   func(p string) bool { return ext(p) == ".py" },
 	Extract: extractPython,
 }
@@ -147,6 +150,9 @@ func extractPython(src []byte) Facts {
 	for _, m := range pyRouteRe.FindAllStringSubmatch(s, -1) {
 		f.ref("http-route", m[1])
 	}
+	if !f.Generated {
+		pyDecls(&f, s)
+	}
 	f.normalize()
 	return f
 }
@@ -184,7 +190,7 @@ func extractRequirements(src []byte) Facts {
 // ---------- Java ----------
 
 var javaExtractor = &Extractor{
-	ID: "java", Version: 1,
+	ID: "java", Version: 2,
 	Match:   func(p string) bool { e := ext(p); return e == ".java" || e == ".kt" },
 	Extract: extractJava,
 }
@@ -218,6 +224,7 @@ func extractJava(src []byte) Facts {
 		for _, m := range javaCallsRe.FindAllStringSubmatch(s, -1) {
 			f.ref("grpc-calls", m[1])
 		}
+		braceDecls(&f, s, javaRules)
 	}
 	f.normalize()
 	return f
@@ -321,7 +328,7 @@ func extractPom(src []byte) Facts {
 // ---------- C# ----------
 
 var csharpExtractor = &Extractor{
-	ID: "csharp", Version: 1,
+	ID: "csharp", Version: 2,
 	Match:   func(p string) bool { return ext(p) == ".cs" },
 	Extract: extractCSharp,
 }
@@ -360,6 +367,7 @@ func extractCSharp(src []byte) Facts {
 				f.ref("grpc-calls", m[1])
 			}
 		}
+		braceDecls(&f, s, csRules)
 	}
 	f.normalize()
 	return f
