@@ -53,6 +53,7 @@ func cmdIndex(args []string, tool semver.Version, out io.Writer) error {
 		Repo:     g,
 		Snapshot: snap,
 		Checkout: filepath.Join(w.CacheDir(), "checkouts", p.Name, r.ID),
+		Envs:     filepath.Join(w.CacheDir(), "envs", p.Name, r.ID),
 		Dir:      index.Dir(w.CacheDir(), p.Name, r.ID, snap.Tree),
 		Timeout:  *timeout,
 		Force:    *force,

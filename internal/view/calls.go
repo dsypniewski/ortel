@@ -169,6 +169,9 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 			at = nodeOf(u.At, types...)
 		}
 		if at == "" {
+			at = enclosing(byFile[u.At.File], u.At.Line) // a nested function Ortel doesn't show on its own
+		}
+		if at == "" {
 			continue
 		}
 		v.libs[at] = append(v.libs[at], u.Names...)
@@ -191,6 +194,17 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 		out = append(out, *l)
 	}
 	return out
+}
+
+// enclosing is the innermost declaration whose lines hold a line, or "".
+func enclosing(syms []symRef, line int) string {
+	best, bestLine := "", 0
+	for _, r := range syms {
+		if r.sym.Line <= line && line <= max(r.sym.End, r.sym.Line) && r.sym.Line > bestLine {
+			best, bestLine = r.id, r.sym.Line
+		}
+	}
+	return best
 }
 
 // fileOf is the file a declaration node is in.

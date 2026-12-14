@@ -656,8 +656,11 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   libraries and generated code are left out as links, but each declaration's uses of code from outside the
   repository are kept by library (`index.Use`, the import path for Go and Python, the package for npm, NuGet and
   Maven), listed on the declaration's page, and used to place relations to external systems and datastores on the
-  declarations that talk to them. Where an indexer can't resolve a dependency (Python and JavaScript without
-  installed packages and types), only file-level evidence remains.
+  declarations that talk to them. So the indexers can resolve libraries, `ortel index` installs JavaScript
+  and TypeScript dependencies (`npm ci`, scripts off; Ortel writes a tsconfig.json for packages without one) and
+  Python dependencies (a virtual environment per project under `.cache/envs/`, which scip-python runs in); each
+  unit's `deps` in the manifest says whether that worked. Code that runs at module level (outside any function)
+  still places a relation only at its file.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
 - **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React, plus one vendored

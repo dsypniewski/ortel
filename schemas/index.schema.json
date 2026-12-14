@@ -5,30 +5,95 @@
   "description": "What one `ortel index` run did for one repository at one commit: each unit (a Go module, npm package, Python project, .NET solution or project, Gradle or Maven build), the SCIP indexer that ran on it, and how it went. Written as index.json under .cache/index/<project>/<repo>/<tree>/, next to the .scip files it names.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "repo", "commit", "tree", "units"],
+  "required": [
+    "format",
+    "repo",
+    "commit",
+    "tree",
+    "units"
+  ],
   "properties": {
-    "format": { "const": 1 },
-    "repo": { "$ref": "project.schema.json#/$defs/slug" },
-    "commit": { "$ref": "facts.schema.json#/$defs/sha" },
-    "tree": { "$ref": "facts.schema.json#/$defs/sha" },
+    "format": {
+      "const": 1
+    },
+    "repo": {
+      "$ref": "project.schema.json#/$defs/slug"
+    },
+    "commit": {
+      "$ref": "facts.schema.json#/$defs/sha"
+    },
+    "tree": {
+      "$ref": "facts.schema.json#/$defs/sha"
+    },
     "units": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["lang", "path", "tool", "status"],
+        "required": [
+          "lang",
+          "path",
+          "tool",
+          "status"
+        ],
         "properties": {
-          "lang": { "enum": ["go", "typescript", "javascript", "python", "csharp", "java"] },
-          "path": { "type": "string", "description": "The unit's folder in the repository, \"\" for the root." },
-          "tool": { "type": "string", "minLength": 1 },
-          "toolVersion": { "type": "string" },
-          "status": { "enum": ["ok", "no-tool", "failed"] },
-          "index": { "type": "string", "pattern": "^[^/]+\\.scip$" },
-          "message": { "type": "string" }
+          "lang": {
+            "enum": [
+              "go",
+              "typescript",
+              "javascript",
+              "python",
+              "csharp",
+              "java"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "The unit's folder in the repository, \"\" for the root."
+          },
+          "tool": {
+            "type": "string",
+            "minLength": 1
+          },
+          "toolVersion": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "no-tool",
+              "failed"
+            ]
+          },
+          "index": {
+            "type": "string",
+            "pattern": "^[^/]+\\.scip$"
+          },
+          "message": {
+            "type": "string"
+          },
+          "deps": {
+            "type": "string",
+            "description": "Whether the unit's dependencies were installed before indexing (\"installed\"), or why not."
+          }
         },
-        "if": { "properties": { "status": { "const": "ok" } } },
-        "then": { "required": ["index"] },
-        "else": { "required": ["message"] }
+        "if": {
+          "properties": {
+            "status": {
+              "const": "ok"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "index"
+          ]
+        },
+        "else": {
+          "required": [
+            "message"
+          ]
+        }
       }
     }
   }

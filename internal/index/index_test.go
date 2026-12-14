@@ -290,3 +290,56 @@ func gitPath(t *testing.T) string {
 	}
 	return p
 }
+
+// Dependencies are installed before indexing: npm packages in the unit, Python packages in a virtual environment
+// of the unit's own that the indexer runs in. A JavaScript unit without a tsconfig.json gets one.
+func TestDeps(t *testing.T) {
+	src := testrepo.New(t, map[string]string{
+		"web/package.json":      "{}\n",
+		"web/package-lock.json": "{}\n",
+		"web/index.js":          "function f() {}\n",
+		"ml/requirements.txt":   "flask==3.0\n",
+		"ml/app.py":             "def f():\n    pass\n",
+	})
+	cache := t.TempDir()
+	repo, _, err := gitx.CloneOrFetch(src.URL(), filepath.Join(cache, "x.git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, _, err := facts.Build(repo, "x", "main", facts.Options{CacheDir: cache, Project: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	fixture := filepath.Join(bin, "fixture.scip")
+	writeIndex(t, fixture, &scip.Index{Metadata: &scip.Metadata{ToolInfo: &scip.ToolInfo{Name: "x", Version: "1"}}})
+	copyOut := `while [ $# -gt 0 ]; do [ "$1" = --output ] && cp ` + fixture + ` "$2"; shift; done`
+	fakeTool(t, bin, "node", "exit 0")
+	fakeTool(t, bin, "npm", `echo "$@" > npm-args; mkdir -p node_modules`)
+	fakeTool(t, bin, "scip-typescript", `grep -q allowJs tsconfig.json && test -d node_modules || exit 4
+`+copyOut)
+	// python3 -m venv DIR makes DIR/bin/python, which records what pip is asked to do.
+	fakeTool(t, bin, "python3", `[ "$2" = venv ] || exit 6
+mkdir -p "$3/bin"; printf '#!/bin/sh\necho "$@" >> "$VIRTUAL_ENV/pip-args"\n' > "$3/bin/python"; chmod +x "$3/bin/python"`)
+	fakeTool(t, bin, "scip-python", `[ "$(command -v python)" = "$VIRTUAL_ENV/bin/python" ] || exit 5
+`+copyOut)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+filepath.Dir(gitPath(t)))
+
+	envs := filepath.Join(cache, "envs")
+	var log bytes.Buffer
+	m, err := index.Run(index.Options{Repo: repo, Snapshot: snap, Checkout: filepath.Join(cache, "co"), Dir: index.Dir(cache, "p", "x", snap.Tree), Envs: envs, Log: &log})
+	if err != nil {
+		t.Fatal(err, log.String())
+	}
+	for _, u := range m.Units {
+		if u.Status != index.StatusOK || u.Deps != index.DepsInstalled {
+			t.Errorf("%s: %+v\n%s", u.Lang, u, log.String())
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(cache, "co", "web", "npm-args")); !strings.HasPrefix(string(b), "ci --ignore-scripts") {
+		t.Errorf("npm was run as: %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(envs, "python-ml", "pip-args")); !strings.Contains(string(b), "-m pip install --quiet --prefer-binary -r requirements.txt") {
+		t.Errorf("pip was run as: %q", b)
+	}
+}

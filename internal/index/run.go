@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -39,9 +40,9 @@ var Tools = map[string]Tool{
 	"go": {Name: "scip-go", Runtime: "go", Anchor: "go",
 		args: func(u Unit, out string) []string { return []string{"index", "--output", out} }},
 	"typescript": {Name: "scip-typescript", Runtime: "node", Anchor: "javascript-and-typescript",
-		args: func(u Unit, out string) []string { return []string{"index", "--infer-tsconfig", "--output", out} }},
+		args: func(u Unit, out string) []string { return []string{"index", "--output", out} }},
 	"javascript": {Name: "scip-typescript", Runtime: "node", Anchor: "javascript-and-typescript",
-		args: func(u Unit, out string) []string { return []string{"index", "--infer-tsconfig", "--output", out} }},
+		args: func(u Unit, out string) []string { return []string{"index", "--output", out} }},
 	"python": {Name: "scip-python", Runtime: "node", Anchor: "python",
 		args: func(u Unit, out string) []string {
 			return []string{"index", "--project-name", u.Slug(), "--output", out, "."}
@@ -69,6 +70,9 @@ type UnitResult struct {
 	Status      string `json:"status"`                // ok, no-tool, failed
 	Index       string `json:"index,omitempty"`       // the index file, in the manifest's folder
 	Message     string `json:"message,omitempty"`     // what went wrong, in plain words
+	// Deps says whether the unit's dependencies were installed before indexing, so calls into libraries resolve:
+	// "installed", or why not. Empty for languages whose indexer fetches them itself.
+	Deps string `json:"deps,omitempty"`
 }
 
 // Status values.
@@ -86,6 +90,7 @@ type Options struct {
 	Dir      string        // folder for the indexes, logs and manifest
 	Timeout  time.Duration // per unit; 0 means 30 minutes
 	Force    bool          // index again units that already have an index
+	Envs     string        // folder for Python virtual environments, one per unit ("" for none)
 	Log      io.Writer     // progress, one line per unit (may be nil)
 }
 
@@ -147,7 +152,15 @@ func Run(o Options) (*Manifest, error) {
 		}
 		start := time.Now()
 		r.Index = u.Slug() + ".scip"
-		if err := runTool(t, u, o, r.Index); err != nil {
+		if err := jsConfig(u, o); err != nil {
+			return nil, err
+		}
+		env, deps := installDeps(u, o)
+		r.Deps = deps
+		if deps != "" && deps != DepsInstalled {
+			logf("  %-40s dependencies not installed: %s; calls into libraries stay unresolved", label, deps)
+		}
+		if err := runTool(t, u, o, r.Index, env); err != nil {
 			r.Status, r.Index, r.Message = StatusFailed, "", err.Error()
 			logf("  %-40s failed: %s", label, r.Message)
 			if t := tail(filepath.Join(o.Dir, "logs", u.Slug()+".log"), 8); t != "" {
@@ -228,7 +241,7 @@ func langName(l string) string {
 }
 
 // runTool runs one indexer in the unit's folder, with its output going to the unit's log.
-func runTool(t Tool, u Unit, o Options, index string) error {
+func runTool(t Tool, u Unit, o Options, index string, env []string) error {
 	out, err := filepath.Abs(filepath.Join(o.Dir, index))
 	if err != nil {
 		return err
@@ -245,7 +258,7 @@ func runTool(t Tool, u Unit, o Options, index string) error {
 	cmd := exec.CommandContext(ctx, t.Name, t.args(u, out)...)
 	cmd.Dir = filepath.Join(o.Checkout, filepath.FromSlash(u.Path))
 	cmd.Stdout, cmd.Stderr = logFile, logFile
-	cmd.Env = append(os.Environ(), "CI=1", "NO_COLOR=1")
+	cmd.Env = append(append(os.Environ(), "CI=1", "NO_COLOR=1"), env...)
 	cmd.WaitDelay = 10 * time.Second
 	err = cmd.Run()
 	switch {
@@ -258,6 +271,117 @@ func runTool(t Tool, u Unit, o Options, index string) error {
 		return fmt.Errorf("%s finished but wrote no index. Its output is in %s", t.Name, logName)
 	}
 	return nil
+}
+
+// jsTSConfig is the TypeScript project Ortel writes for a JavaScript or TypeScript unit that has none: every
+// source file but its dependencies. (scip-typescript can guess one, but once node_modules holds .ts files it
+// guesses a TypeScript project with no input files.)
+const jsTSConfig = `{"compilerOptions": {"allowJs": true, "checkJs": false, "noEmit": true}, "exclude": ["node_modules"]}` + "\n"
+
+// jsConfig writes jsTSConfig into a JavaScript or TypeScript unit whose repository has no tsconfig.json there.
+func jsConfig(u Unit, o Options) error {
+	if u.Lang != "javascript" && u.Lang != "typescript" {
+		return nil
+	}
+	rel := path.Join(u.Path, "tsconfig.json")
+	for _, f := range o.Snapshot.Files {
+		if f.Path == rel {
+			return nil
+		}
+	}
+	return os.WriteFile(filepath.Join(o.Checkout, filepath.FromSlash(rel)), []byte(jsTSConfig), 0o644)
+}
+
+// DepsInstalled is UnitResult.Deps when a unit's dependencies were installed.
+const DepsInstalled = "installed"
+
+// installDeps installs a JavaScript, TypeScript or Python unit's dependencies so its indexer can resolve what the
+// code uses from them, and returns the environment the indexer needs and what happened (see UnitResult.Deps).
+// npm packages go in the unit's node_modules (install scripts are not run); Python packages go in a virtual
+// environment of the unit's own under o.Envs, which the indexer then runs in. A failure is not fatal: the unit is
+// still indexed, without the libraries.
+func installDeps(u Unit, o Options) ([]string, string) {
+	dir := filepath.Join(o.Checkout, filepath.FromSlash(u.Path))
+	has := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
+	logName := filepath.Join("logs", u.Slug()+".deps.log")
+	run := func(env []string, name string, args ...string) error {
+		f, err := os.OpenFile(filepath.Join(o.Dir, logName), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), o.Timeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, f, f
+		cmd.Env = append(append(os.Environ(), "CI=1", "NO_COLOR=1"), env...)
+		cmd.WaitDelay = 10 * time.Second
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s failed (%v); its output is in %s", name, err, logName)
+		}
+		return nil
+	}
+	switch u.Lang {
+	case "javascript", "typescript":
+		if !has("package.json") {
+			return nil, "no package.json"
+		}
+		if has("node_modules") && !o.Force {
+			return nil, DepsInstalled
+		}
+		if _, err := exec.LookPath("npm"); err != nil {
+			return nil, "npm is not installed"
+		}
+		args := []string{"install", "--ignore-scripts", "--no-audit", "--no-fund", "--no-package-lock"}
+		if has("package-lock.json") || has("npm-shrinkwrap.json") {
+			args = []string{"ci", "--ignore-scripts", "--no-audit", "--no-fund"}
+		}
+		if err := run(nil, "npm", args...); err != nil {
+			return nil, err.Error()
+		}
+		return nil, DepsInstalled
+	case "python":
+		var install []string
+		switch {
+		case has("requirements.txt"):
+			install = []string{"install", "--quiet", "--prefer-binary", "-r", "requirements.txt"}
+		case has("pyproject.toml") || has("setup.py"):
+			install = []string{"install", "--quiet", "--prefer-binary", "."}
+		default:
+			return nil, "no requirements.txt, pyproject.toml or setup.py"
+		}
+		if o.Envs == "" {
+			return nil, "no folder for virtual environments"
+		}
+		py := ""
+		for _, c := range []string{"python3", "python"} {
+			if _, err := exec.LookPath(c); err == nil {
+				py = c
+				break
+			}
+		}
+		if py == "" {
+			return nil, "python3 is not installed"
+		}
+		venv, err := filepath.Abs(filepath.Join(o.Envs, u.Slug()))
+		if err != nil {
+			return nil, err.Error()
+		}
+		bin := filepath.Join(venv, "bin")
+		if _, err := os.Stat(filepath.Join(bin, "python")); err != nil {
+			os.RemoveAll(venv)
+			if err := run(nil, py, "-m", "venv", venv); err != nil {
+				return nil, err.Error()
+			}
+		}
+		env := []string{"VIRTUAL_ENV=" + venv, "PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH")}
+		if err := run(env, filepath.Join(bin, "python"), append([]string{"-m", "pip"}, install...)...); err != nil {
+			// Indexing still runs in the environment: whatever did install still resolves.
+			return env, err.Error()
+		}
+		return env, DepsInstalled
+	}
+	return nil, ""
 }
 
 // Checkout makes dir a worktree of the bare clone at commit, or moves an existing one there and removes files

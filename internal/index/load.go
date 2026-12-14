@@ -127,6 +127,7 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 	var bases []ref              // references to generated gRPC server types, in hand-written files
 	var outside []ref            // references in hand-written files, kept when the symbol is defined outside the repository
 	defined := map[string]bool{} // symbols any indexed document defines
+	own := map[string]bool{}     // packages the repository's own code is in, as the indexes name them
 
 	for _, u := range m.Units {
 		if u.Status != StatusOK {
@@ -139,7 +140,12 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		for _, d := range idx.Documents {
 			file := path.Join(u.Path, filepath.ToSlash(d.RelativePath))
 			for _, o := range d.Occurrences {
-				if o.SymbolRoles&int32(scip.SymbolRole_Definition) != 0 {
+				if o.SymbolRoles&int32(scip.SymbolRole_Definition) != 0 && !scip.IsLocalSymbol(o.Symbol) {
+					if !defined[o.Symbol] {
+						if p := pkgName(o.Symbol); p != "" {
+							own[p] = true
+						}
+					}
 					defined[o.Symbol] = true
 				}
 			}
@@ -299,7 +305,7 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 			lib = library(r.sym)
 			libs[r.sym] = lib
 		}
-		if lib == nil {
+		if lib == nil || own[pkgName(r.sym)] || builtins[lib.Lib] {
 			continue
 		}
 		var at *def
@@ -385,6 +391,20 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		return a.Kind < b.Kind
 	})
 	return g, nil
+}
+
+// builtins are what indexers name a language's built-ins (Python's builtins module, the TypeScript compiler's
+// lib.d.ts for JavaScript), which are no library anyone imports.
+var builtins = map[string]bool{"builtins": true, "typescript": true}
+
+// pkgName is the package part of a symbol ("" when there is none). It is cut from the string, without a full
+// parse: scheme, manager, name and version are separated by single spaces.
+func pkgName(sym string) string {
+	f := strings.SplitN(sym, " ", 5)
+	if len(f) < 5 || f[2] == "." {
+		return ""
+	}
+	return f[2]
 }
 
 // library names the library a symbol defined outside the repository comes from, or returns nil when the index

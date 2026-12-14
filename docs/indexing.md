@@ -52,14 +52,25 @@ downloaded through your usual `GOPROXY` and `GOPRIVATE` settings.
 npm install -g @sourcegraph/scip-typescript
 ```
 
-It reads `tsconfig.json` when the package has one, and works out a configuration otherwise. Plain JavaScript is
-indexed too, with types inferred where they can be.
+It reads `tsconfig.json` when the package has one; otherwise Ortel writes one into the checkout that takes every
+JavaScript and TypeScript file but `node_modules`. Plain JavaScript is indexed too, with types inferred where they
+can be.
+
+Before indexing, Ortel installs the package's dependencies with `npm ci` (or `npm install` when there is no
+lockfile), with install scripts turned off, so what the code uses from its libraries resolves. They stay in the
+checkout's `node_modules` for the next run. If npm is missing or the install fails, the package is still indexed,
+without the libraries.
 
 ## Python
 
 - Indexer: `scip-python` ([sourcegraph/scip-python](https://github.com/sourcegraph/scip-python), built on Pyright)
-- Needs: Node.js (`node`) 18 or later. Python itself isn't needed to index, but calls into installed packages
-  resolve better when the project's dependencies are installed in the active environment.
+- Needs: Node.js (`node`) 18 or later, and Python 3 with `venv` to install the project's dependencies.
+
+Before indexing, Ortel makes a virtual environment for each Python project under `.cache/envs/`, installs its
+`requirements.txt` (or the project itself, from `pyproject.toml` or `setup.py`) with pip, and runs scip-python in
+it, so what the code uses from its libraries resolves. pip prefers ready-built wheels, but a package that only
+ships as source runs its build script. If Python is missing or the install fails, the project is still indexed,
+with whatever did install.
 
 ```
 npm install -g @sourcegraph/scip-python
@@ -100,8 +111,8 @@ the repositories the build names. If Maven Central answers "429 Too Many Request
   until you tick "Tests".
 - Each declaration's uses of libraries from outside the repository are listed on its page ("Uses from outside the
   repository"). A map relation to an external system or datastore whose evidence cites an import starts at the
-  declarations that use that library. This needs the indexer to resolve the library: Go and .NET do; Python and
-  JavaScript only when the dependencies (and, for JavaScript, their types) are installed.
+  declarations that use that library. This needs the indexer to resolve the library, which is why `ortel index`
+  installs JavaScript and Python dependencies first. Uses at module level, outside any function, stay with the file.
 - When code calls an interface method, a link marked "through an interface" goes to each implementation the
   indexer knows. Any one of them may run.
 - `rpc` links follow gRPC calls between services: from the code calling a generated client to the method that
