@@ -5,6 +5,7 @@ package facts
 
 import (
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +45,7 @@ type Symbol struct {
 type Ref struct {
 	Kind  string `json:"kind"` // see RefKinds
 	Value string `json:"value"`
+	Line  int    `json:"line,omitempty"` // where it first appears, for gRPC servers and clients
 }
 
 // SymbolKinds and RefKinds document the kinds extractors emit. The schema checks the shape, not the list, so a
@@ -131,14 +133,49 @@ func (f *Facts) normalize() {
 	f.Symbols = slices.CompactFunc(f.Symbols, func(a, b Symbol) bool {
 		return a.Kind == b.Kind && a.Name == b.Name && a.Detail == b.Detail && a.Line == b.Line
 	})
-	slices.SortFunc(f.Refs, func(a, b Ref) int { return strings.Compare(a.Kind+"\x00"+a.Value, b.Kind+"\x00"+b.Value) })
-	f.Refs = slices.Compact(f.Refs)
+	slices.SortFunc(f.Refs, func(a, b Ref) int {
+		if c := strings.Compare(a.Kind+"\x00"+a.Value, b.Kind+"\x00"+b.Value); c != 0 {
+			return c
+		}
+		return a.Line - b.Line
+	})
+	f.Refs = slices.CompactFunc(f.Refs, func(a, b Ref) bool { return a.Kind == b.Kind && a.Value == b.Value })
 }
 
 func (f *Facts) ref(kind, value string) {
 	if value != "" {
 		f.Refs = append(f.Refs, Ref{Kind: kind, Value: value})
 	}
+}
+
+// refAt records a ref and the line it is on.
+func (f *Facts) refAt(kind, value string, line int) {
+	if value != "" {
+		f.Refs = append(f.Refs, Ref{Kind: kind, Value: value, Line: line})
+	}
+}
+
+// match is one regular expression match and the line it starts on.
+type match struct {
+	sub  []string
+	line int
+}
+
+// matches is FindAllStringSubmatch with the line of each match.
+func matches(re *regexp.Regexp, s string) []match {
+	var out []match
+	for _, ix := range re.FindAllStringSubmatchIndex(s, -1) {
+		m := match{line: 1 + strings.Count(s[:ix[0]], "\n")}
+		for i := 0; i < len(ix); i += 2 {
+			if ix[i] < 0 {
+				m.sub = append(m.sub, "")
+			} else {
+				m.sub = append(m.sub, s[ix[i]:ix[i+1]])
+			}
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 func (f *Facts) sym(kind, name, detail string) { f.symAt(kind, name, detail, 0) }
@@ -159,3 +196,46 @@ func sortedUnique(s []string) []string {
 
 func base(p string) string { return path.Base(p) }
 func ext(p string) string  { return strings.ToLower(path.Ext(p)) }
+
+// Decl is a code declaration that Ortel shows as its own node: a type, class, interface, function or method.
+// Key names it within its file: its name, plus "@line" when an earlier declaration has the same name (overloads).
+type Decl struct {
+	Key string
+	Symbol
+}
+
+// declKinds are the symbol kinds that are declarations.
+var declKinds = map[string]bool{"type": true, "class": true, "interface": true, "func": true, "method": true}
+
+// Decls lists a file's declarations, types and functions first, then methods, each group in symbol order. A
+// generated file has none.
+func Decls(fa *Facts) []Decl {
+	if fa == nil || fa.Generated {
+		return nil
+	}
+	used := map[string]bool{}
+	var out, methods []Decl
+	key := func(s Symbol) string {
+		k := s.Name
+		if used[k] {
+			k += "@" + strconv.Itoa(s.Line)
+		}
+		used[k] = true
+		return k
+	}
+	for _, s := range fa.Symbols {
+		if !declKinds[s.Kind] {
+			continue
+		}
+		if s.Kind == "method" {
+			methods = append(methods, Decl{Symbol: s})
+			continue
+		}
+		out = append(out, Decl{Key: key(s), Symbol: s})
+	}
+	for _, d := range methods {
+		d.Key = key(d.Symbol)
+		out = append(out, d)
+	}
+	return out
+}

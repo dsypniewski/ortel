@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/dsypniewski/ortel/schemas/descriptions.schema.json",
+  "title": "Ortel descriptions (data/model/descriptions.json, and the output of a describe job)",
+  "description": "What each element, file and declaration of a map does and is responsible for, written by agents following briefs/describe.md. A file's text records the blob it was written from; a changed file is described again.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "repo", "elements", "files"],
+  "properties": {
+    "format": { "const": 1 },
+    "repo": { "$ref": "project.schema.json#/$defs/slug" },
+    "brief": { "type": "string", "pattern": "^[a-z0-9-]+@[0-9]+$" },
+    "elements": {
+      "type": "object",
+      "description": "Element id to what it does and is responsible for.",
+      "propertyNames": { "$ref": "map.schema.json#/$defs/id" },
+      "additionalProperties": { "type": "string", "maxLength": 1200 }
+    },
+    "files": {
+      "type": "object",
+      "description": "File path to its description.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["blob", "text"],
+        "properties": {
+          "blob": { "$ref": "facts.schema.json#/$defs/sha" },
+          "text": { "type": "string", "maxLength": 600 },
+          "symbols": {
+            "type": "object",
+            "description": "Declaration key (its name, plus @line for a repeated name) to what it does.",
+            "additionalProperties": { "type": "string", "maxLength": 300 }
+          }
+        }
+      }
+    }
+  }
+}

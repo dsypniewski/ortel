@@ -23,7 +23,7 @@ import (
 	"github.com/dsypniewski/ortel/internal/model"
 )
 
-// Job is the manifest of one map job (schemas/job.schema.json). Paths are relative to the workspace.
+// Job is the manifest of one agent job (schemas/job.schema.json): a map job, or a describe job (internal/describe). Paths are relative to the workspace.
 type Job struct {
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind"`
@@ -48,10 +48,12 @@ type JobRepo struct {
 // JobFiles are the files the agent reads.
 type JobFiles struct {
 	Brief       string `json:"brief"`
-	Digest      string `json:"digest"`
+	Digest      string `json:"digest,omitempty"` // map jobs
 	Snapshot    string `json:"snapshot"`
 	Source      string `json:"source"`
 	PreviousMap string `json:"previousMap,omitempty"`
+	Map         string `json:"map,omitempty"`      // describe jobs
+	Skeleton    string `json:"skeleton,omitempty"` // describe jobs
 }
 
 // Brief returns the embedded brief for a job kind and its id@version, read from the brief's front matter.

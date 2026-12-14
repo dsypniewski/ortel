@@ -25,6 +25,7 @@ Usage:
   ortel facts [flags] [PROJECT]       extract facts (imports, contracts, build units, deployment) at a commit
   ortel index [flags] [PROJECT]       find what calls what with each language's indexer (see docs/indexing.md)
   ortel map COMMAND                   plan, check, apply and show the project's map (run "ortel map" for details)
+  ortel describe COMMAND              have agents describe every element, file and declaration ("ortel describe")
   ortel serve [flags] [PROJECT]       browse the map at http://127.0.0.1:7878/
   ortel build-site [flags] [PROJECT]  write the viewer and its data as a static site
   ortel validate [flags]              check the workspace: schemas, ids, versions
@@ -50,6 +51,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"facts":      cmdFacts,
 		"index":      cmdIndex,
 		"map":        cmdMap,
+		"describe":   cmdDescribe,
 		"serve":      cmdServe,
 		"build-site": cmdBuildSite,
 		"validate":   cmdValidate,

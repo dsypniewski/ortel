@@ -13,47 +13,20 @@ import (
 // they belong to, when it is declared in the same file), and the calls between them. Calls come only from the
 // compiler-based indexes `ortel index` writes (internal/index); without an index the view shows none.
 
-// declKinds are the symbol kinds that become declaration nodes.
-var declKinds = map[string]bool{"type": true, "class": true, "interface": true, "func": true, "method": true}
-
 // addSymbols adds the declaration nodes of one file.
 func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
-	if fa == nil || fa.Generated {
-		return
-	}
 	fileID := "f:" + file
 	types := map[string]string{} // type name -> node id, in this file
-	used := map[string]bool{}
-	id := func(name string, line int) string {
-		base := "s:" + file + "#" + name
-		if used[base] {
-			base += "@" + itoa(line) // overloads
-		}
-		used[base] = true
-		return base
-	}
-	var methods []facts.Symbol
-	for _, s := range fa.Symbols {
-		if !declKinds[s.Kind] {
-			continue
-		}
+	for _, d := range facts.Decls(fa) {
+		s := d.Symbol
+		c := Code{ID: "s:" + file + "#" + d.Key, Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End, Test: test, Role: Role(s, fa, test)}
 		if s.Kind == "method" {
-			methods = append(methods, s)
-			continue
-		}
-		c := Code{ID: id(s.Name, s.Line), Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End, Test: test, Role: Role(s, fa, test)}
-		if _, ok := types[s.Name]; !ok && s.Kind != "func" {
+			if t, m, ok := strings.Cut(s.Name, "."); ok && types[t] != "" {
+				c.Parent, c.Name = types[t], m
+			}
+		} else if _, ok := types[s.Name]; !ok && s.Kind != "func" {
 			types[s.Name] = c.ID
 		}
-		v.Code = append(v.Code, c)
-		v.symIDs = append(v.symIDs, symRef{c.ID, s})
-	}
-	for _, s := range methods {
-		parent, name := fileID, s.Name
-		if t, m, ok := strings.Cut(s.Name, "."); ok && types[t] != "" {
-			parent, name = types[t], m
-		}
-		c := Code{ID: id(s.Name, s.Line), Parent: parent, Element: el, Kind: "symbol", Name: name, Path: file, Decl: "method", Line: s.Line, End: s.End, Test: test, Role: Role(s, fa, test)}
 		v.Code = append(v.Code, c)
 		v.symIDs = append(v.symIDs, symRef{c.ID, s})
 	}
@@ -155,7 +128,7 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 			}
 			continue
 		}
-		links[k] = &CodeLink{From: from, To: to, Kind: l.Kind, Labels: []string{l.Label}, Via: l.Via}
+		links[k] = &CodeLink{From: from, To: to, Kind: l.Kind, Labels: []string{l.Label}, Via: l.Via, By: "index"}
 	}
 	// The class hierarchy: an extends or implements link where both types are nodes, and every supertype's name
 	// on the subtype, so the ones declared elsewhere (libraries, generated code) can be listed.
@@ -185,7 +158,7 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 		if decl[to] == "interface" && decl[from] != "interface" {
 			kind = "implements"
 		}
-		links[from+"\x00"+to+"\x00"+kind] = &CodeLink{From: from, To: to, Kind: kind, Labels: []string{sp.Label}}
+		links[from+"\x00"+to+"\x00"+kind] = &CodeLink{From: from, To: to, Kind: kind, Labels: []string{sp.Label}, By: "index"}
 	}
 	for i := range v.Code {
 		if ss := supers[v.Code[i].ID]; ss != nil {
@@ -203,15 +176,4 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 // fileOf is the file a declaration node is in.
 func fileOf(id string) string {
 	return strings.SplitN(strings.TrimPrefix(id, "s:"), "#", 2)[0]
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for ; n > 0; n /= 10 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-	}
-	return string(b)
 }

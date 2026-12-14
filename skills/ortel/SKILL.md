@@ -1,7 +1,7 @@
 ---
 name: ortel
 description: Set up and check Ortel workspaces, the folders that hold the projects Ortel maps (a system's repositories and the data about them). Use when the user types /ortel, wants to start mapping a codebase or a set of repositories with Ortel, or asks to add a project or repository to an Ortel workspace.
-argument-hint: "[init PROJECT --repo URL… | facts | map | show | view | validate | status]"
+argument-hint: "[init PROJECT --repo URL… | facts | index | map | describe | show | view | validate | status]"
 ---
 
 # Ortel
@@ -48,6 +48,16 @@ mechanical: say so when you draw a conclusion from them that the code doesn't st
    rule really stops you from drawing an accurate map, say so to the person.
 3. A large repository can take a while: tell the person what you are doing between steps.
 
+**Describe** (`/ortel describe`): agents write what every element, file and declaration does.
+1. Run `ortel describe prepare` (after the map exists; `ortel index` first gives the agents better facts). It
+   plans one job per batch of texts and prints each job's output file; only what is missing or changed since it
+   was described is planned.
+2. Give each job to its own agent (subagents in parallel, when you can start them): it reads `brief.md` in the
+   job folder, fills in the output and runs `ortel describe check OUTPUT` until it passes. Do one yourself when you
+   can't start agents.
+3. When the checks pass, run `ortel describe apply OUTPUT` for each job, one at a time (they write the same file),
+   then build the site again.
+
 **Show** (`/ortel show`): run `ortel map show` and explain the map in a few sentences: the containers and how they
 talk. Use `--paths` when they ask where something lives.
 
@@ -58,6 +68,6 @@ folder's four files (index.html, app.js, style.css, data.js) as a private artifa
 ## Rules
 
 - Edit `project.json`, `notes/` and `overrides/` by hand when asked. Never edit `data/` by hand: the map changes
-  only through `ortel map apply`, which keeps ids permanent.
+  only through `ortel map apply`, which keeps ids permanent, and descriptions only through `ortel describe apply`.
 - Repository ids in `project.json` are permanent once data exists: don't rename them.
 - Never put secrets in any workspace file.

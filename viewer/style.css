@@ -6,7 +6,7 @@
   --c-interface:light-dark(#6a4cf0,#b4a3ff);--c-datastore:light-dark(#c2410c,#ff9a62);--c-infra_resource:light-dark(#2f7a45,#8fd6a0);
   --c-external:light-dark(#5b6472,#a5adb8);--c-actor:light-dark(#b8326a,#ff8ab8);
   --c-folder:light-dark(#8a6d1f,#e3c46a);--c-file:light-dark(#4a6470,#9fbac4);--c-symbol:light-dark(#7a3fa0,#d2a8ff);--w-code:light-dark(#8a6d1f,#e3c46a);--w-rpc:var(--w-calls);--w-iface:var(--w-code);--w-inherit:light-dark(#0f766e,#5eead4);
-  --w-calls:light-dark(#06222e,#cfe6ee);--w-data:var(--c-datastore);--w-deploys:var(--c-infra_resource);--w-derived:var(--c-interface);--w-other:var(--soft)}
+  --w-calls:light-dark(#06222e,#cfe6ee);--w-data:var(--c-datastore);--w-deploys:var(--c-infra_resource);--w-other:var(--soft)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -102,7 +102,6 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 .wire.calls{stroke:var(--w-calls)}
 .wire.data{stroke:var(--w-data)}
 .wire.deploys{stroke:var(--w-deploys);stroke-dasharray:3 4}
-.wire.derived{stroke:var(--w-derived);stroke-dasharray:7 5}
 .wire.other{stroke:var(--w-other)}
 .wire.code{stroke:var(--w-code);stroke-width:1.3}
 .wire.rpc{stroke:var(--w-rpc);stroke-width:1.3}
@@ -168,3 +167,5 @@ a.el{cursor:pointer;font-weight:600}
 .r-init{color:light-dark(#b45309,#fbbf24)}
 .r-constructor{color:light-dark(#1d4ed8,#93c5fd)}
 .r-test{color:light-dark(#7e22ce,#d8b4fe)}
+.desc{border-left:3px solid var(--k,var(--soft));padding-left:10px}
+.said{color:var(--soft);font-size:12px}

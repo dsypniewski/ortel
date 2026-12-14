@@ -7,6 +7,8 @@ Each brief starts with front matter holding `brief: <id>@<version>`. Raise the v
 change in a way that changes the output.
 
 - `map.md` (A2, done): map a repository at a commit into elements with permanent ids, owned paths and evidence.
+- `describe.md` (done): describe what each element, file and declaration of a map does and is responsible for.
+  Ortel splits the work into independent jobs, each a skeleton with every text left empty; see `internal/describe`.
 
 Planned for Phase A:
 - `refresh.md` (A5): update an existing map by editing it (keep, update, create, retire, rename, split, merge).

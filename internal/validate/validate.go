@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/dsypniewski/ortel/internal/describe"
 	"io/fs"
 	"os"
 	"path"
@@ -275,6 +276,9 @@ func (r *Report) mapFiles(w *workspace.Workspace, name string) {
 		return
 	}
 	ok := r.checkFile(w.Dir, filepath.Join(dir, model.MapFile), "map.schema.json")
+	if _, err := os.Stat(filepath.Join(dir, describe.File)); err == nil {
+		r.checkFile(w.Dir, filepath.Join(dir, describe.File), "descriptions.schema.json")
+	}
 	if _, err := os.Stat(filepath.Join(dir, model.RegistryFile)); err != nil {
 		r.errorf(regRel, "missing: the map needs its id registry (written by `ortel map apply`)")
 		return

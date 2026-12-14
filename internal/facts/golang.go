@@ -11,7 +11,7 @@ import (
 )
 
 var goExtractor = &Extractor{
-	ID: "go", Version: 5,
+	ID: "go", Version: 6,
 	Match:   func(p string) bool { return ext(p) == ".go" },
 	Extract: extractGo,
 }
@@ -64,10 +64,10 @@ func extractGo(src []byte) Facts {
 				}
 			}
 		case strings.HasPrefix(name, "Register") && strings.HasSuffix(name, "Server") && len(name) > len("RegisterServer"):
-			f.ref("grpc-serves", strings.TrimSuffix(strings.TrimPrefix(name, "Register"), "Server"))
+			f.refAt("grpc-serves", strings.TrimSuffix(strings.TrimPrefix(name, "Register"), "Server"), fset.Position(call.Pos()).Line)
 		case strings.HasPrefix(name, "New") && strings.HasSuffix(name, "Client") && len(name) > len("NewClient") && isPkgCall(call.Fun):
 			// pb.NewCartServiceClient(conn). Requiring a package selector skips local helpers like newHTTPClient.
-			f.ref("grpc-calls", strings.TrimSuffix(strings.TrimPrefix(name, "New"), "Client"))
+			f.refAt("grpc-calls", strings.TrimSuffix(strings.TrimPrefix(name, "New"), "Client"), fset.Position(call.Pos()).Line)
 		case name == "HandleFunc" || name == "Handle" || name == "Path" || name == "PathPrefix":
 			if len(call.Args) > 0 {
 				if s, ok := routeLit(call.Args[0]); ok && strings.HasPrefix(s, "/") {

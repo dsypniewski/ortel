@@ -1,6 +1,6 @@
 // Package view builds the data the viewer reads (the query layer of design section 7, in its first form): the
-// map, plus what the facts say about each element (files, languages, units, wiring) and arrows derived from facts
-// alone. It is deterministic: the same map and facts give the same bytes.
+// map, plus what the facts say about each element (files, languages, units, wiring), the code inside each element
+// and the links between that code, from the indexes and from facts. It is deterministic: the same map and facts give the same bytes.
 package view
 
 import (
@@ -10,13 +10,14 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dsypniewski/ortel/internal/describe"
 	"github.com/dsypniewski/ortel/internal/facts"
 	"github.com/dsypniewski/ortel/internal/index"
 	"github.com/dsypniewski/ortel/internal/model"
 )
 
 // FormatVersion is the version of the view data (schemas/view.schema.json).
-const FormatVersion = 2
+const FormatVersion = 3
 
 // View is everything the viewer shows for one project.
 type View struct {
@@ -26,10 +27,9 @@ type View struct {
 	Analysis  model.Analysis `json:"analysis"`
 	Elements  []Element      `json:"elements"`
 	Relations []Relation     `json:"relations"`
-	Derived   []Derived      `json:"derived"`
 	Files     []File         `json:"files"`
 	Code      []Code         `json:"code"`      // the code level: folders and files inside each element
-	CodeLinks []CodeLink     `json:"codeLinks"` // imports and gRPC calls between files, calls between declarations
+	CodeLinks []CodeLink     `json:"codeLinks"` // calls, gRPC calls, imports and the class hierarchy between code nodes
 
 	Index *IndexStatus `json:"index,omitempty"` // how the calls were found; absent when the commit has no index
 
@@ -57,6 +57,7 @@ type Code struct {
 	NoIndex *NoIndex     `json:"noIndex,omitempty"` // a source file whose calls the index lacks, and why
 	Supers  []string     `json:"supers,omitempty"`  // the types a type extends or implements, by name
 	Role    string       `json:"role,omitempty"`    // a declaration's special role (see Role)
+	Text    string       `json:"text,omitempty"`    // what a file or declaration does, written by an agent
 }
 
 // NoIndex says why a source file's calls aren't known.
@@ -73,21 +74,27 @@ type CodeSymbol struct {
 	Role string `json:"role,omitempty"`
 }
 
-// CodeLink is an import or gRPC call from a file to a file or folder, or a call or use from one declaration to
-// another.
+// CodeLink is a link between two code nodes, at the lowest level its source knows. The indexes give calls, gRPC
+// calls and the class hierarchy between declarations. Facts give what the indexes don't already show: a gRPC
+// client (from the declaration that creates it) to the code serving the service, and an import from a file to
+// the files it brings in.
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // grpc, import (files); call, rpc, extends, implements (declarations)
+	Kind   string   `json:"kind"` // call, rpc, extends, implements (index); grpc, import (facts)
 	Labels []string `json:"labels"`
 	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
+	By     string   `json:"by"`            // index or facts
 }
 
-// Relation is a map relation, with the files its evidence cites inside each end.
+// Relation is a map relation, with the files its evidence cites inside each end and the code links it stands for.
 type Relation struct {
 	model.Relation
 	FromFiles []string `json:"fromFiles,omitempty"` // cited files owned by the from element or its descendants
 	ToFiles   []string `json:"toFiles,omitempty"`
+	// Links are the code links (indexes into codeLinks) that go from inside the from element to inside the to
+	// element. Each link belongs to at most one relation, the one with the most specific ends.
+	Links []int `json:"links,omitempty"`
 }
 
 // IndexStatus says which parts of the code the indexers covered, so the viewer can say where calls are missing.
@@ -134,6 +141,7 @@ type Element struct {
 	Calls      []string       `json:"calls,omitempty"`  // gRPC services its files create clients for
 	Env        []string       `json:"env,omitempty"`    // environment variables its code reads
 	Routes     []string       `json:"routes,omitempty"` // HTTP routes its code registers
+	Text       string         `json:"text,omitempty"`   // what it does and is responsible for, written by an agent
 }
 
 // Unit is a build or deploy unit owned by an element.
@@ -143,22 +151,6 @@ type Unit struct {
 	Path string `json:"path"`
 }
 
-// Derived is an arrow found from facts alone, with no agent involved: a gRPC client of a service another element
-// serves, or an import of code another element owns.
-type Derived struct {
-	From     string     `json:"from"`
-	To       string     `json:"to"`
-	Kind     string     `json:"kind"` // grpc, import
-	Labels   []string   `json:"labels"`
-	Evidence []Evidence `json:"evidence"`
-}
-
-// Evidence is a file and the fact in it behind a derived arrow.
-type Evidence struct {
-	Path string `json:"path"`
-	Fact string `json:"fact"`
-}
-
 // File is one file and the element that owns it.
 type File struct {
 	Path  string `json:"path"`
@@ -166,12 +158,10 @@ type File struct {
 	Lang  string `json:"lang,omitempty"`
 }
 
-// maxDerivedEvidence caps the evidence listed per derived arrow.
-const maxDerivedEvidence = 12
-
-// Build makes the view of a map. snap must be the facts of the map's commit, and calls what its indexes say
-// (nil when the commit hasn't been indexed).
-func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, calls *index.Graph) *View {
+// Build makes the view of a map. snap must be the facts of the map's commit, calls what its indexes say (nil
+// when the commit hasn't been indexed) and desc what agents wrote about its parts (nil when nothing yet). A
+// file's description is used only when it was written from the file as it is at the commit.
+func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, calls *index.Graph, desc *describe.Store) *View {
 	v := &View{Format: FormatVersion, Project: project, Analysis: m.Analysis, Relations: []Relation{},
 		Elements: []Element{}, Files: []File{}, Code: []Code{}, CodeLinks: []CodeLink{}}
 	if len(m.Repos) > 0 {
@@ -279,9 +269,9 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 	}
 
 	inDir := v.buildCode(m, paths, owners, byPath)
-	v.Derived, v.CodeLinks = derive(snap, owners, byPath, inDir)
+	factLinks := v.factLinks(snap, owners, byPath, inDir)
 	if calls != nil {
-		v.CodeLinks = append(v.CodeLinks, v.indexLinks(calls)...)
+		v.CodeLinks = v.indexLinks(calls)
 		v.Index = &IndexStatus{Units: []IndexUnit{}}
 		for _, u := range calls.Manifest.Units {
 			iu := IndexUnit{Lang: u.Lang, Path: u.Path, Tool: u.Tool, Status: u.Status, Message: u.Message}
@@ -292,10 +282,119 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 		}
 		v.markUnindexed(calls.Manifest)
 	}
+	v.CodeLinks = append(v.CodeLinks, notShown(factLinks, v.CodeLinks)...)
 	slices.SortFunc(v.CodeLinks, func(a, b CodeLink) int {
 		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
 	})
+	v.relationLinks(m, parent)
+	v.addTexts(desc, byPath)
 	return v
+}
+
+// addTexts puts the agents' descriptions on the elements, files and declarations they describe.
+func (v *View) addTexts(desc *describe.Store, byPath map[string]*facts.File) {
+	if desc == nil {
+		return
+	}
+	for i := range v.Elements {
+		v.Elements[i].Text = desc.Elements[v.Elements[i].ID]
+	}
+	for i := range v.Code {
+		c := &v.Code[i]
+		t, ok := desc.Files[c.Path]
+		if !ok || byPath[c.Path] == nil || t.Blob != byPath[c.Path].Blob {
+			continue
+		}
+		switch c.Kind {
+		case "file":
+			c.Text = t.Text
+		case "symbol":
+			_, key, _ := strings.Cut(c.ID, "#")
+			c.Text = t.Symbols[key]
+		}
+	}
+}
+
+// notShown keeps the links from facts that the index links don't already show: a gRPC client whose file makes
+// no indexed gRPC call into the serving file, and an import whose file makes no indexed call or use of the
+// imported file.
+func notShown(facts, index []CodeLink) []CodeLink {
+	seen := map[string]bool{}
+	for _, l := range index {
+		k := codeFile(l.From) + "\x00" + codeFile(l.To)
+		if l.Kind == "rpc" {
+			k += "\x00rpc"
+		}
+		seen[k] = true
+	}
+	var out []CodeLink
+	for _, l := range facts {
+		k := codeFile(l.From) + "\x00" + codeFile(l.To)
+		if l.Kind == "grpc" && seen[k+"\x00rpc"] || l.Kind == "import" && seen[k] {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// codeFile is the file a file or declaration node is in.
+func codeFile(id string) string {
+	if f, ok := strings.CutPrefix(id, "f:"); ok {
+		return f
+	}
+	return fileOf(id)
+}
+
+// relationTakes reports whether code links can stand behind a relation of a kind: every kind but deployment.
+func relationTakes(kind string) bool { return kind != "deploys" && kind != "runs_on" }
+
+// relationLinks gives each relation the code links that go from inside its from element to inside its to
+// element, so the viewer draws one arrow for both. A link inside both ends (a relation between an element and
+// one of its own descendants) belongs to neither.
+func (v *View) relationLinks(m *model.Map, parent func(string) string) {
+	elOf := map[string]string{}
+	for _, c := range v.Code {
+		elOf[c.ID] = c.Element
+	}
+	within := func(el, anc string) bool {
+		for ; el != ""; el = parent(el) {
+			if el == anc {
+				return true
+			}
+		}
+		return false
+	}
+	depth := func(el string) int {
+		d := 0
+		for ; el != ""; el = parent(el) {
+			d++
+		}
+		return d
+	}
+	for i, l := range v.CodeLinks {
+		if l.Kind == "extends" || l.Kind == "implements" {
+			continue
+		}
+		fe, te := elOf[l.From], elOf[l.To]
+		if fe == "" || te == "" {
+			continue
+		}
+		best, bestDepth := -1, 0
+		for j, r := range m.Relations {
+			if !relationTakes(r.Kind) || within(r.From, r.To) || within(r.To, r.From) {
+				continue
+			}
+			if within(fe, r.From) && within(te, r.To) && !within(fe, r.To) && !within(te, r.From) {
+				if d := depth(r.From) + depth(r.To); d > bestDepth {
+					best, bestDepth = j, d
+				}
+			}
+		}
+		if best >= 0 {
+			v.Relations[best].Links = append(v.Relations[best].Links, i)
+		}
+	}
 }
 
 // indexedLangs are the file languages each unit language's indexer reads.
@@ -444,29 +543,10 @@ func commonDir(paths []string) string {
 	return pre
 }
 
-// derive finds arrows from facts: gRPC calls matched to the files that serve the service, and imports that resolve
-// to files or packages. It returns them between elements (Derived) and between code nodes (CodeLink).
-func derive(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[string]*facts.File, inDir map[string][]string) ([]Derived, []CodeLink) {
-	type key struct{ from, to, kind string }
-	edges := map[key]*Derived{}
-	add := func(from, to, kind, label string, ev Evidence) {
-		if from == "" || to == "" || from == to {
-			return
-		}
-		k := key{from, to, kind}
-		d := edges[k]
-		if d == nil {
-			d = &Derived{From: from, To: to, Kind: kind}
-			edges[k] = d
-		}
-		if !slices.Contains(d.Labels, label) {
-			d.Labels = append(d.Labels, label)
-		}
-		if len(d.Evidence) < maxDerivedEvidence && !slices.Contains(d.Evidence, ev) {
-			d.Evidence = append(d.Evidence, ev)
-		}
-	}
-
+// factLinks finds links from facts: gRPC clients matched to the files that serve the service, and imports that
+// resolve to files or packages. Each starts and ends at the lowest node the facts place it in: a gRPC client at
+// the declaration that creates it, a server at the type declared on the line that serves it.
+func (v *View) factLinks(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[string]*facts.File, inDir map[string][]string) []CodeLink {
 	type lkey struct{ from, to, kind string }
 	links := map[lkey]*CodeLink{}
 	link := func(from, to, kind, label string) {
@@ -476,23 +556,42 @@ func derive(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[stri
 		k := lkey{from, to, kind}
 		l := links[k]
 		if l == nil {
-			l = &CodeLink{From: from, To: to, Kind: kind}
+			l = &CodeLink{From: from, To: to, Kind: kind, By: "facts"}
 			links[k] = l
 		}
 		if !slices.Contains(l.Labels, label) {
 			l.Labels = append(l.Labels, label)
 		}
 	}
+	byFile := map[string][]symRef{}
+	for _, r := range v.symIDs {
+		f := fileOf(r.id)
+		byFile[f] = append(byFile[f], r)
+	}
+	// at is the innermost declaration of one of kinds around a line of a file (or on it, with exact), else the file.
+	at := func(file string, line int, exact bool, kinds ...string) string {
+		best, bestLine := "f:"+file, 0
+		for _, r := range byFile[file] {
+			end := max(r.sym.End, r.sym.Line)
+			if exact {
+				end = r.sym.Line
+			}
+			if line > 0 && slices.Contains(kinds, r.sym.Kind) && r.sym.Line <= line && line <= end && r.sym.Line > bestLine {
+				best, bestLine = r.id, r.sym.Line
+			}
+		}
+		return best
+	}
 
-	// gRPC: which files serve each service (non-generated code only).
+	// gRPC: what serves each service (non-generated code only).
 	servers := map[string][]string{}
 	for _, f := range snap.Files {
-		if f.Facts == nil || f.Facts.Generated {
+		if f.Facts == nil || f.Facts.Generated || owners[f.Path].Element == "" {
 			continue
 		}
 		for _, r := range f.Facts.Refs {
-			if r.Kind == "grpc-serves" && owners[f.Path].Element != "" {
-				servers[r.Value] = append(servers[r.Value], f.Path)
+			if r.Kind == "grpc-serves" {
+				servers[r.Value] = append(servers[r.Value], at(f.Path, r.Line, true, "type", "class"))
 			}
 		}
 	}
@@ -503,92 +602,62 @@ func derive(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[stri
 			goPkgs[f.Facts.Name] = path.Dir(f.Path)
 		}
 	}
-	dirOwner := map[string]string{} // folder -> owner of its Go files (first, in path order)
-	for _, f := range snap.Files {
-		if f.Facts != nil && f.Facts.Lang == "go" {
-			d := path.Dir(f.Path)
-			if _, ok := dirOwner[d]; !ok {
-				dirOwner[d] = owners[f.Path].Element
-			}
-		}
-	}
-	// Each resolver returns the element and the files an import lands in (for Go, every file of the package).
-	resolveGo := func(imp string) (string, []string) {
+	// Each resolver returns the files an import lands in (for Go, every file of the package).
+	resolveGo := func(imp string) []string {
 		for mod, dir := range goPkgs {
 			if imp == mod || strings.HasPrefix(imp, mod+"/") {
-				d := path.Clean(path.Join(dir, strings.TrimPrefix(imp, mod)))
-				return dirOwner[d], inDir[d]
+				return inDir[path.Clean(path.Join(dir, strings.TrimPrefix(imp, mod)))]
 			}
 		}
-		return "", nil
+		return nil
 	}
-	resolveRel := func(from, imp string, exts []string) (string, []string) {
+	resolveRel := func(from, imp string, exts []string) []string {
 		base := path.Join(path.Dir(from), imp)
 		for _, e := range exts {
 			if p := base + e; byPath[p] != nil && owners[p].Element != "" {
-				return owners[p].Element, []string{"f:" + p}
+				return []string{"f:" + p}
 			}
 		}
-		return "", nil
+		return nil
 	}
 
 	for _, f := range snap.Files {
-		if f.Facts == nil || f.Facts.Generated {
-			continue
-		}
-		from := owners[f.Path].Element
-		if from == "" {
+		if f.Facts == nil || f.Facts.Generated || owners[f.Path].Element == "" {
 			continue
 		}
 		self := "f:" + f.Path
 		for _, r := range f.Facts.Refs {
 			if r.Kind == "grpc-calls" {
-				for _, sp := range servers[r.Value] {
-					add(from, owners[sp].Element, "grpc", r.Value, Evidence{Path: f.Path, Fact: "grpc-calls:" + r.Value})
-					link(self, "f:"+sp, "grpc", r.Value)
+				for _, s := range servers[r.Value] {
+					link(at(f.Path, r.Line, false, "func", "method"), s, "grpc", r.Value)
 				}
 			}
 		}
 		for _, imp := range f.Facts.Imports {
-			var to string
 			var nodes []string
 			switch f.Facts.Lang {
 			case "go":
-				to, nodes = resolveGo(imp)
+				nodes = resolveGo(imp)
 			case "javascript", "typescript":
 				if strings.HasPrefix(imp, ".") {
-					to, nodes = resolveRel(f.Path, imp, []string{"", ".js", ".ts", ".tsx", ".jsx", ".mjs", "/index.js", "/index.ts"})
+					nodes = resolveRel(f.Path, imp, []string{"", ".js", ".ts", ".tsx", ".jsx", ".mjs", "/index.js", "/index.ts"})
 				}
 			case "python":
 				if !strings.HasPrefix(imp, ".") {
-					p := strings.ReplaceAll(imp, ".", "/")
-					to, nodes = resolveRel(f.Path, p, []string{".py", "/__init__.py"})
+					nodes = resolveRel(f.Path, strings.ReplaceAll(imp, ".", "/"), []string{".py", "/__init__.py"})
 				}
 			}
-			add(from, to, "import", imp, Evidence{Path: f.Path, Fact: "import:" + imp})
 			for _, n := range nodes {
 				link(self, n, "import", imp)
 			}
 		}
 	}
-	out := make([]Derived, 0, len(edges))
-	for _, d := range edges {
-		sort.Strings(d.Labels)
-		slices.SortFunc(d.Evidence, func(a, b Evidence) int { return strings.Compare(a.Path+a.Fact, b.Path+b.Fact) })
-		out = append(out, *d)
-	}
-	slices.SortFunc(out, func(a, b Derived) int {
-		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
-	})
 	cl := make([]CodeLink, 0, len(links))
 	for _, l := range links {
 		sort.Strings(l.Labels)
 		cl = append(cl, *l)
 	}
-	slices.SortFunc(cl, func(a, b CodeLink) int {
-		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
-	})
-	return out, cl
+	return cl
 }
 
 var (

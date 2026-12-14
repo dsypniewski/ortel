@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsypniewski/ortel/internal/describe"
 	"github.com/dsypniewski/ortel/internal/facts"
 	"github.com/dsypniewski/ortel/internal/gitx"
 	"github.com/dsypniewski/ortel/internal/index"
@@ -49,7 +50,7 @@ func shop(t *testing.T) (*model.Map, *facts.Snapshot) {
 
 func TestBuild(t *testing.T) {
 	m, snap := shop(t)
-	v := view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git", nil)
+	v := view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git", nil, nil)
 
 	if v.Repo.Web != "https://github.com/acme/shop/blob/"+snap.Commit+"/" || v.Repo.LineStyle != "github" {
 		t.Errorf("web link: %q %q", v.Repo.Web, v.Repo.LineStyle)
@@ -62,7 +63,7 @@ func TestBuild(t *testing.T) {
 	m2 := *m
 	m2.Relations = []model.Relation{{From: "shop.frontend", To: "shop.cart", Kind: "calls", Evidence: []model.Evidence{
 		{Path: "src/frontend/main.go"}, {Path: "src/cart/src/CartService.cs"}, {Path: "protos/shop.proto"}, {Path: "README.md"}, {Path: "src/frontend/main.go"}}}}
-	r := view.Build(&m2, snap, view.Project{Name: "shop"}, "", nil).Relations[0]
+	r := view.Build(&m2, snap, view.Project{Name: "shop"}, "", nil, nil).Relations[0]
 	if !reflect.DeepEqual(r.FromFiles, []string{"src/frontend/main.go"}) || !reflect.DeepEqual(r.ToFiles, []string{"protos/shop.proto", "src/cart/src/CartService.cs"}) {
 		t.Errorf("relation ends: from %v, to %v", r.FromFiles, r.ToFiles)
 	}
@@ -79,25 +80,34 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(strings.Join(el["shop.cart"].Serves, ","), "CartService") {
 		t.Errorf("cart serves: %v", el["shop.cart"].Serves)
 	}
-	found := false
-	for _, d := range v.Derived {
-		if d.From == "shop.frontend" && d.To == "shop.cart" && d.Kind == "grpc" {
-			found = true
-			if len(d.Evidence) == 0 || d.Evidence[0].Path != "src/frontend/main.go" {
-				t.Errorf("derived evidence: %+v", d.Evidence)
-			}
-		}
-		if d.From == d.To {
-			t.Errorf("self arrow: %+v", d)
+	// gRPC clients from facts start at the declaration that creates the client (or the file, outside any) and end
+	// at the type that serves the service.
+	links := map[string]view.CodeLink{}
+	for _, l := range v.CodeLinks {
+		links[l.Kind+" "+l.From+" "+l.To] = l
+		if l.From == l.To {
+			t.Errorf("self link: %+v", l)
 		}
 	}
-	if !found {
-		t.Errorf("no derived gRPC arrow frontend -> cart: %+v", v.Derived)
+	for _, k := range []string{
+		"grpc s:src/frontend/main.go#main s:src/cart/src/CartService.cs#CartService",
+	} {
+		if l, ok := links[k]; !ok || l.By != "facts" || l.Labels[0] != "CartService" {
+			t.Errorf("no link %q: %+v", k, v.CodeLinks)
+		}
+	}
+	// A relation stands for the code links between its ends.
+	var back []string
+	for _, i := range view.Build(&m2, snap, view.Project{Name: "shop"}, "", nil, nil).Relations[0].Links {
+		back = append(back, v.CodeLinks[i].From)
+	}
+	if !reflect.DeepEqual(back, []string{"s:src/frontend/main.go#main"}) {
+		t.Errorf("relation links: %v", back)
 	}
 
 	// Deterministic, and valid against its schema.
 	a, _ := jsonout.Marshal(v)
-	b, _ := jsonout.Marshal(view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git", nil))
+	b, _ := jsonout.Marshal(view.Build(m, snap, view.Project{Name: "shop", Title: "Shop"}, "https://github.com/acme/shop.git", nil, nil))
 	if !bytes.Equal(a, b) {
 		t.Error("two builds differ")
 	}
@@ -120,7 +130,7 @@ func countUnowned(v *view.View) int {
 
 func TestWriteSite(t *testing.T) {
 	m, snap := shop(t)
-	v := view.Build(m, snap, view.Project{Name: "shop"}, "file:///x", nil)
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "file:///x", nil, nil)
 	if v.Repo.Web != "" {
 		t.Errorf("unknown host got a web link: %q", v.Repo.Web)
 	}
@@ -158,7 +168,7 @@ func TestWebLinks(t *testing.T) {
 		"https://example.com/r.git":      "",
 	} {
 		m := &model.Map{Repos: []model.RepoAt{{ID: "r", Commit: "c"}}}
-		if got := view.Build(m, &facts.Snapshot{}, view.Project{Name: "p"}, url, nil).Repo.Web; got != want {
+		if got := view.Build(m, &facts.Snapshot{}, view.Project{Name: "p"}, url, nil, nil).Repo.Web; got != want {
 			t.Errorf("%s: got %q, want %q", url, got, want)
 		}
 	}
@@ -168,7 +178,7 @@ func TestCodeLevel(t *testing.T) {
 	m, snap := shop(t)
 	snap.Files = append(snap.Files, facts.File{Path: "src/frontend/main_test.go", Facts: &facts.Facts{Lang: "go",
 		Symbols: []facts.Symbol{{Kind: "func", Name: "TestMain", Line: 5, End: 5}}}})
-	v := view.Build(m, snap, view.Project{Name: "shop"}, "", nil)
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "", nil, nil)
 	code := map[string]view.Code{}
 	for _, c := range v.Code {
 		if _, dup := code[c.ID]; dup {
@@ -223,10 +233,10 @@ func TestCodeLevel(t *testing.T) {
 	if !found {
 		t.Errorf("no import link main.go -> genproto: %+v", v.CodeLinks)
 	}
-	// The frontend's gRPC client links to the file that serves the service.
+	// The frontend's gRPC client links to the type that serves the service.
 	found = false
 	for _, l := range v.CodeLinks {
-		if l.From == "f:src/frontend/main.go" && l.To == "f:src/cart/src/CartService.cs" && l.Kind == "grpc" {
+		if l.From == "s:src/frontend/main.go#main" && l.To == "s:src/cart/src/CartService.cs#CartService" && l.Kind == "grpc" {
 			found = true
 		}
 	}
@@ -264,7 +274,7 @@ func hasSymbol(syms []view.CodeSymbol, kind, name string) bool {
 func TestIndexLinks(t *testing.T) {
 	m, snap := shop(t)
 	line := func(id string) int {
-		for _, c := range view.Build(m, snap, view.Project{Name: "shop"}, "", nil).Code {
+		for _, c := range view.Build(m, snap, view.Project{Name: "shop"}, "", nil, nil).Code {
 			if c.ID == id {
 				return c.Line
 			}
@@ -292,14 +302,14 @@ func TestIndexLinks(t *testing.T) {
 		},
 		Supers: []index.Super{{From: subAt, To: &supAt, Label: "Base"}, {From: subAt, Label: "io.Writer"}},
 	}
-	v := view.Build(m, snap, view.Project{Name: "shop"}, "", g)
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "", g, nil)
 	var calls []view.CodeLink
 	for _, l := range v.CodeLinks {
 		if l.Kind == "call" {
 			calls = append(calls, l)
 		}
 	}
-	want := view.CodeLink{From: "s:src/frontend/main.go#main", To: "s:src/frontend/main.go#mustMapEnv", Kind: "call", Labels: []string{"mustMapEnv"}}
+	want := view.CodeLink{From: "s:src/frontend/main.go#main", To: "s:src/frontend/main.go#mustMapEnv", Kind: "call", Labels: []string{"mustMapEnv"}, By: "index"}
 	if len(calls) != 1 || !reflect.DeepEqual(calls[0], want) {
 		t.Errorf("call links: %+v", calls)
 	}
@@ -378,6 +388,35 @@ func TestRole(t *testing.T) {
 	} {
 		if got := view.Role(facts.Symbol{Kind: c.kind, Name: c.name}, c.fa, c.test); got != c.want {
 			t.Errorf("Role(%s %s, %s, test=%v) = %q, want %q", c.kind, c.name, c.fa.Lang, c.test, got, c.want)
+		}
+	}
+}
+
+// Descriptions land on their elements, files and declarations; a file's are left out once the file has changed.
+func TestTexts(t *testing.T) {
+	m, snap := shop(t)
+	blob := map[string]string{}
+	for _, f := range snap.Files {
+		blob[f.Path] = f.Blob
+	}
+	d := describe.New("shop")
+	d.Elements["shop.frontend"] = "Serves the shop's web pages."
+	d.Files["src/frontend/main.go"] = describe.FileText{Blob: blob["src/frontend/main.go"], Text: "Starts the server.", Symbols: map[string]string{"main": "Entry point."}}
+	d.Files["src/cart/src/CartService.cs"] = describe.FileText{Blob: "old", Text: "Stale."}
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "", nil, d)
+	texts := map[string]string{}
+	for _, e := range v.Elements {
+		texts[e.ID] = e.Text
+	}
+	for _, c := range v.Code {
+		texts[c.ID] = c.Text
+	}
+	for id, want := range map[string]string{
+		"shop.frontend": "Serves the shop's web pages.", "f:src/frontend/main.go": "Starts the server.",
+		"s:src/frontend/main.go#main": "Entry point.", "f:src/cart/src/CartService.cs": "", "shop.cart": "",
+	} {
+		if texts[id] != want {
+			t.Errorf("%s: %q, want %q", id, texts[id], want)
 		}
 	}
 }

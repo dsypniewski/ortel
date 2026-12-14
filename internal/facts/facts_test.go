@@ -77,6 +77,11 @@ func TestGo(t *testing.T) {
 	eq(t, "imports", f.Imports, []string{"example.com/shop/frontend/genproto", "net/http", "os"})
 	eq(t, "env", refs(f, "env-read"), []string{"CART_SERVICE_ADDR", "CHECKOUT_SERVICE_ADDR", "PORT"})
 	eq(t, "calls", refs(f, "grpc-calls"), []string{"CartService"})
+	for _, r := range f.Refs {
+		if r.Kind == "grpc-calls" && r.Line != 13 {
+			t.Errorf("gRPC client line: %+v", r)
+		}
+	}
 	eq(t, "routes", refs(f, "http-route"), []string{"/cart", "/product"})
 
 	g := extract(t, "src/frontend/genproto/shop.pb.go")
@@ -120,6 +125,14 @@ func TestOtherLanguages(t *testing.T) {
 	eq(t, "py env", refs(py, "env-read"), []string{"PORT"})
 	eq(t, "py serves", refs(py, "grpc-serves"), []string{"EmailService"})
 	eq(t, "py calls", refs(py, "grpc-calls"), []string{"CartService"})
+	if py.Refs[0].Kind != "env-read" || len(py.Refs) < 3 {
+		t.Errorf("python refs: %+v", py.Refs)
+	}
+	for _, r := range py.Refs {
+		if r.Kind == "grpc-calls" && r.Line != 7 || r.Kind == "grpc-serves" && r.Line != 6 {
+			t.Errorf("python gRPC line: %+v", r)
+		}
+	}
 	if g := extract(t, "src/email/shop_pb2_grpc.py"); !g.Generated || len(g.Refs) != 0 {
 		t.Errorf("generated python: %+v", g)
 	}

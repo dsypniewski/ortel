@@ -5,38 +5,106 @@
   "description": "The work order an agent follows: what to read, where to write, and which schema the output must match. Paths are relative to the workspace.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "kind", "brief", "tool", "project", "repo", "facts", "inputs", "output", "schema"],
+  "required": [
+    "id",
+    "kind",
+    "brief",
+    "tool",
+    "project",
+    "repo",
+    "facts",
+    "inputs",
+    "output",
+    "schema"
+  ],
   "properties": {
-    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
-    "kind": { "enum": ["map"] },
-    "brief": { "type": "string", "pattern": "^[a-z0-9-]+@[0-9]+$" },
-    "tool": { "type": "string" },
-    "project": { "$ref": "project.schema.json#/$defs/slug" },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "kind": {
+      "enum": [
+        "map",
+        "describe"
+      ]
+    },
+    "brief": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+@[0-9]+$"
+    },
+    "tool": {
+      "type": "string"
+    },
+    "project": {
+      "$ref": "project.schema.json#/$defs/slug"
+    },
     "repo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "url", "commit", "tree"],
+      "required": [
+        "id",
+        "url",
+        "commit",
+        "tree"
+      ],
       "properties": {
-        "id": { "$ref": "project.schema.json#/$defs/slug" },
-        "url": { "type": "string" },
-        "commit": { "$ref": "facts.schema.json#/$defs/sha" },
-        "tree": { "$ref": "facts.schema.json#/$defs/sha" }
+        "id": {
+          "$ref": "project.schema.json#/$defs/slug"
+        },
+        "url": {
+          "type": "string"
+        },
+        "commit": {
+          "$ref": "facts.schema.json#/$defs/sha"
+        },
+        "tree": {
+          "$ref": "facts.schema.json#/$defs/sha"
+        }
       }
     },
-    "facts": { "type": "string" },
+    "facts": {
+      "type": "string"
+    },
     "inputs": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["brief", "digest", "snapshot", "source"],
+      "required": [
+        "brief",
+        "snapshot",
+        "source"
+      ],
       "properties": {
-        "brief": { "type": "string" },
-        "digest": { "type": "string" },
-        "snapshot": { "type": "string" },
-        "source": { "type": "string" },
-        "previousMap": { "type": "string" }
+        "brief": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string",
+          "description": "map jobs: a summary of the facts"
+        },
+        "snapshot": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "previousMap": {
+          "type": "string"
+        },
+        "map": {
+          "type": "string",
+          "description": "describe jobs: the project's map"
+        },
+        "skeleton": {
+          "type": "string",
+          "description": "describe jobs: the output with every text left empty, as the CLI planned it"
+        }
       }
     },
-    "output": { "type": "string" },
-    "schema": { "type": "string" }
+    "output": {
+      "type": "string"
+    },
+    "schema": {
+      "type": "string"
+    }
   }
 }

@@ -581,33 +581,54 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
 - The map format is the state at one commit. Phase B keeps the same element shape and stores one state per epoch.
 
 **What A3 built** (2026-12-14):
-- `internal/view` builds the data the viewer reads (format 2, schemas/view.schema.json): the map, and for each element
+- `internal/view` builds the data the viewer reads (format 3, schemas/view.schema.json): the map, and for each element
   what the facts say about the files it owns (file counts with and without its descendants, languages, build units,
   gRPC services served and called, routes, environment variables read), every file with its owner, web links for
-  GitHub and GitLab, and arrows derived from facts alone (gRPC clients matched to the elements that serve the
-  service; Go imports resolved through go.mod, relative JS imports and Python imports resolved to files). It is the
-  first form of the query layer of section 7; it is built on demand and never stored.
+  GitHub and GitLab, the code inside each element, and the links between code nodes (`codeLinks`). It is the first
+  form of the query layer of section 7; it is built on demand and never stored.
+- **Decision (2026-12-14): one kind of code link, at the lowest level its source knows, never twice.** Links from
+  the indexes (calls, gRPC calls, the class hierarchy, between declarations) and links from facts are the same kind
+  of thing (`by: index` or `by: facts`). Facts add only what the indexes don't already show between the same two
+  files: a gRPC client, starting at the declaration that creates it (facts record the line of each gRPC client and
+  server) and ending at the type declared on the server's line, or at the serving file; and an import from a file
+  to the files it brings in (Go imports through go.mod, relative JS imports, Python imports). The element-level
+  "derived" arrows and their toggle are gone: they repeated what the code links and the map's relations say.
+- **Decision (2026-12-14): a relation stands for the code links between its ends.** Each relation lists the code
+  links (`links`) that go from inside its from element to inside its to element; a link goes to the relation with
+  the most specific ends, and deployment relations take none. The viewer draws such a relation once, between the
+  cards on screen that hold the two ends of its code: element to element when both are closed, down to declaration
+  to declaration when both are open, labelled with the calls ("calls · gRPC: CartService.GetCart"), and doesn't
+  draw those links again. A relation with no code behind it ends at its element's card, or at the files its
+  evidence cites once the card is open (`fromFiles`, `toFiles`). Code links no relation stands for are drawn on
+  their own at every level; between two containers they show what the map is missing.
+- **Descriptions (2026-12-14).** Agents describe what every element, file and declaration does and is responsible
+  for (briefs/describe.md). `ortel describe prepare` plans the work as independent jobs of a bounded size, each a
+  skeleton (the output with every text empty, keyed by element id, file path and declaration key from
+  `facts.Decls`); agents fill them in side by side and `ortel describe check` makes sure they covered exactly the
+  skeleton; `ortel describe apply` merges each into `data/model/descriptions.json` (schemas/descriptions.schema.json).
+  A file's description records the blob it was written from: a changed file and its element are planned again, an
+  unchanged one never is, and the viewer leaves out texts written for another version of a file. The panel shows
+  them on every page and in the lists of what is inside, and each card's tooltip is its description.
 - The viewer (`viewer/`) draws the map on a canvas you pan and zoom. Cards open in place (the + or − before a card's name), and below the map's own
   levels each card opens into its code, with no folder boxes: its source files (program code, API definitions and
   infrastructure definitions) sit straight inside it, each named by its path below the element's folder, and open
   into the declarations they hold (types, classes, functions, methods, with their lines; methods sit inside their
   type). Every other file (build files, docs, assets, templates) goes in one flat "Other files" section, and
   generated code and test code (test files and folders by each language's conventions, `facts.IsTestFile`, with
-  the calls to and from them) are hidden until you turn them on. Import and gRPC arrows join files, call arrows join declarations. The layout is the Eclipse
+  the calls to and from them) are hidden until you turn them on. Import arrows join files; call, gRPC and hierarchy arrows join declarations. The layout is the Eclipse
   Layout Kernel (elkjs, vendored in `viewer/vendor/`): layered along the arrows, nested boxes laid out with their
   contents, arrows routed at right angles with labels ("calls · gRPC", "writes · SQL"). Once a card is open, a map relation's
-  arrow starts or ends at the files its evidence cites inside it (`fromFiles`, `toFiles` in the view data) instead of
-  the card's edge. An arrow to something inside
+  arrow starts or ends at the code behind it, or at the files its evidence cites (see the decision below). An arrow to something inside
   a closed card ends at that card and names its real target ("calls · gRPC → Cart store"); arrows that share both
   ends merge with a count. Selecting a card, or pointing at it with Ctrl held, highlights its arrows and neighbours. Map relations are
-  solid and coloured by kind; derived arrows and deploy arrows are off by default; infrastructure cards can be
-  hidden. Clicking a card opens its page: summary, details, relations both ways with evidence linked to the lines on
-  the web host, children, facts, derived arrows, owned patterns and files; a file's page lists its declarations,
+  solid and coloured by kind; deploy arrows are off by default; infrastructure cards can be
+  hidden. Clicking a card opens its page: summary, details, the agent's description, relations both ways with
+  evidence linked to the lines on the web host and the code behind them, children, facts, owned patterns and files; a file's page lists its declarations,
   each linked to its line. Clicking an arrow lists what it stands for. Search covers element names, ids, summaries
   and file paths. Declarations with a special role carry an icon: where the program starts (main), what runs when
   a package loads (Go's init), constructors (Python's __init__) and tests (`view.Role`).
-- The code extractors (go@5, js@4, ts@4, python@4, java@4, csharp@4) record each declaration with its first and
-  last line, and nothing about calls.
+- The code extractors (go@6, js@5, ts@5, python@5, java@5, csharp@5) record each declaration with its first and
+  last line, the line of each gRPC client and server, and nothing about calls.
 - **Decision (2026-12-14): calls come from compiler-based indexers, never from matching names.** A first version
   matched the names a declaration calls to declarations; checked against SCIP indexers on microservices-demo, every
   link only name matching found was wrong, and it missed real ones. `ortel index` (`internal/index`) now finds the

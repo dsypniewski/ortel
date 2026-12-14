@@ -82,7 +82,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["kind", "value"],
-            "properties": { "kind": { "type": "string" }, "value": { "type": "string" } }
+            "properties": { "kind": { "type": "string" }, "value": { "type": "string" }, "line": { "type": "integer", "minimum": 1 } }
           }
         },
         "errors": { "type": "array", "items": { "type": "string" } }

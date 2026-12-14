@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/dsypniewski/ortel/schemas/view.schema.json",
   "title": "Ortel viewer data (data.js in a built site, after `window.ORTEL_DATA = `)",
-  "description": "What the viewer shows for one project: the map, what the facts say about each element's files, arrows derived from facts alone, and every file with its owner. Built by `ortel build-site` and `ortel serve`; never stored in a workspace.",
+  "description": "What the viewer shows for one project: the map, what the facts say about each element's files, the code inside each element and the links between it, and every file with its owner. Built by `ortel build-site` and `ortel serve`; never stored in a workspace.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,14 +12,13 @@
     "analysis",
     "elements",
     "relations",
-    "derived",
     "files",
     "code",
     "codeLinks"
   ],
   "properties": {
     "format": {
-      "const": 2
+      "const": 3
     },
     "project": {
       "type": "object",
@@ -86,12 +85,6 @@
         "$ref": "#/$defs/relation"
       }
     },
-    "derived": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/derived"
-      }
-    },
     "files": {
       "type": "array",
       "items": {
@@ -123,7 +116,7 @@
     },
     "codeLinks": {
       "type": "array",
-      "description": "Imports and gRPC calls between files; calls between declarations, in-process (call) or over gRPC (rpc).",
+      "description": "Links between code nodes at the lowest level their source knows: calls, gRPC calls and the class hierarchy from the indexes, and gRPC clients and imports from facts where the indexes don't already show them.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -131,7 +124,8 @@
           "from",
           "to",
           "kind",
-          "labels"
+          "labels",
+          "by"
         ],
         "properties": {
           "from": {
@@ -156,6 +150,12 @@
           "via": {
             "const": "interface",
             "description": "The call is to an interface method; this link goes to one of its implementations."
+          },
+          "by": {
+            "enum": [
+              "index",
+              "facts"
+            ]
           }
         }
       }
@@ -312,53 +312,10 @@
         },
         "routes": {
           "$ref": "#/$defs/strings"
-        }
-      }
-    },
-    "derived": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "from",
-        "to",
-        "kind",
-        "labels",
-        "evidence"
-      ],
-      "properties": {
-        "from": {
-          "$ref": "map.schema.json#/$defs/id"
         },
-        "to": {
-          "$ref": "map.schema.json#/$defs/id"
-        },
-        "kind": {
-          "enum": [
-            "grpc",
-            "import"
-          ]
-        },
-        "labels": {
-          "$ref": "#/$defs/strings"
-        },
-        "evidence": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "path",
-              "fact"
-            ],
-            "properties": {
-              "path": {
-                "type": "string"
-              },
-              "fact": {
-                "type": "string"
-              }
-            }
-          }
+        "text": {
+          "type": "string",
+          "description": "Written by an agent (briefs/describe.md): what it does and is responsible for."
         }
       }
     },
@@ -491,6 +448,10 @@
             "test"
           ],
           "description": "What is special about a declaration: entry (where the program starts), init (runs when its package or module loads), constructor, test."
+        },
+        "text": {
+          "type": "string",
+          "description": "Written by an agent (briefs/describe.md): what it does and is responsible for."
         }
       }
     },
@@ -545,9 +506,17 @@
         "toFiles": {
           "$ref": "#/$defs/strings",
           "description": "Cited files owned by the to element or its descendants."
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "The code links (indexes into codeLinks) from inside the from element to inside the to element that this relation stands for."
         }
       },
-      "description": "A map relation (map.schema.json), with the files its evidence cites inside each end."
+      "description": "A map relation (map.schema.json), with the files its evidence cites inside each end and the code links behind it."
     }
   }
 }

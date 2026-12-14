@@ -32,7 +32,7 @@ design's foundations).
 ## Code layout
 
 - `cmd/ortel`: command parsing and output only; logic lives in `internal/`.
-- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts, index, model, mapjob, view;
+- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts, index, model, mapjob, describe, view;
   later query…).
 - `internal/model`: the map and its rules (`Check`). Every rule a brief states that can be checked mechanically
   belongs here too, with a test in `model_test.go` that shows it firing.

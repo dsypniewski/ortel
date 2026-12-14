@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dsypniewski/ortel/internal/describe"
 	"github.com/dsypniewski/ortel/internal/model"
 	"github.com/dsypniewski/ortel/internal/semver"
 	"github.com/dsypniewski/ortel/internal/view"
@@ -41,7 +42,11 @@ func loadView(w *workspace.Workspace, p *workspace.Project) (*view.View, error) 
 	if err != nil {
 		return nil, err
 	}
-	return view.Build(m, snap, view.Project{Name: p.Name, Title: p.Title}, r.URL, calls), nil
+	desc, err := describe.Load(w.ProjectDir(p.Name), r.ID)
+	if err != nil {
+		return nil, err
+	}
+	return view.Build(m, snap, view.Project{Name: p.Name, Title: p.Title}, r.URL, calls, desc), nil
 }
 
 func cmdBuildSite(args []string, tool semver.Version, out io.Writer) error {

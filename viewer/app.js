@@ -71,8 +71,7 @@
     let open = new Set(store.get('open:' + scope, systems));
     let sel = '', hover = '', edgeSel = -1;
     let dir = store.get('dir', 'RIGHT');
-    const tDerived = $('#t-derived'), tDeploy = $('#t-deploy'), tInfra = $('#t-infra'), tGen = $('#t-gen'), tTest = $('#t-test');
-    tDerived.checked = store.get('derived', false);
+    const tDeploy = $('#t-deploy'), tInfra = $('#t-infra'), tGen = $('#t-gen'), tTest = $('#t-test');
     tDeploy.checked = store.get('deploy', false);
     tInfra.checked = store.get('infra', true);
     tGen.checked = store.get('gen', false);
@@ -99,7 +98,6 @@
       return id;
     }
     function wireType(it) {
-      if (it.derived) return 'derived';
       if (it.codeLink) return it.r.kind === 'rpc' ? 'rpc' : isHier(it.r) ? 'inherit' : it.r.via ? 'iface' : 'code';
       const k = it.r.kind;
       if (k === 'calls' || k === 'publishes' || k === 'subscribes') return 'calls';
@@ -107,17 +105,20 @@
       if (k === 'deploys' || k === 'runs_on') return 'deploys';
       return 'other';
     }
+    // The code links a relation stands for are drawn as that relation, so the same connection never shows twice.
+    const absorbed = new Set();
+    for (const r of D.relations || []) for (const i of r.links || []) absorbed.add(i);
     function wires() {
-      const list = [];
-      for (const r of D.relations || []) {
-        if ((r.kind === 'deploys' || r.kind === 'runs_on') && !tDeploy.checked) continue;
-        list.push({ r, derived: false });
-      }
-      if (tDerived.checked) for (const d of D.derived || []) list.push({ r: d, derived: true });
-      for (const l of D.codeLinks || []) list.push({ r: l, codeLink: true });
       const agg = new Map();
-      // A map relation's end is its element's card, or, once that card is open, the cards on screen holding the
-      // files its evidence cites there.
+      const put = (a, b, it) => {
+        if (!a || !b || a === b || isAncestor(a, b) || isAncestor(b, a)) return;
+        const type = wireType(it);
+        const k = a + '\n' + b + '\n' + type;
+        if (!agg.has(k)) agg.set(k, { a, b, type, items: [] });
+        agg.get(k).items.push(it);
+      };
+      // Without code behind it, a relation's end is its element's card, or, once that card is open, the cards on
+      // screen holding the files its evidence cites there.
       const ends = (id, files) => {
         const g = gate(id);
         if (g !== id || !files?.length || !isGroup(id)) return [g];
@@ -125,23 +126,24 @@
         for (const f of files) { const x = gate('f:' + f); if (x && x !== id && isAncestor(id, x)) at.add(x); }
         return at.size ? [...at] : [g];
       };
-      for (const it of list) {
-        const rel = !it.codeLink && !it.derived;
-        for (const a of rel ? ends(it.r.from, it.r.fromFiles) : [gate(it.r.from)]) for (const b of rel ? ends(it.r.to, it.r.toFiles) : [gate(it.r.to)]) {
-        if (!a || !b || a === b || isAncestor(a, b) || isAncestor(b, a)) continue;
-        // Links between files show only once a card is open down to its code; above that, map relations speak.
-        if (it.codeLink && !byId.get(a).code && !byId.get(b).code) continue;
-        const type = wireType(it);
-        const k = a + '\n' + b + '\n' + type;
-        if (!agg.has(k)) agg.set(k, { a, b, type, items: [] });
-        agg.get(k).items.push(it);
+      for (const r of D.relations || []) {
+        if ((r.kind === 'deploys' || r.kind === 'runs_on') && !tDeploy.checked) continue;
+        // With code behind it, one arrow for each pair of cards on screen that hold the two ends of that code.
+        const pairs = new Map();
+        for (const i of r.links || []) {
+          const l = D.codeLinks[i], a = gate(l.from), b = gate(l.to);
+          if (!a || !b || !linkShown(l)) continue;
+          if (!pairs.has(a + '\n' + b)) pairs.set(a + '\n' + b, { a, b, links: [] });
+          pairs.get(a + '\n' + b).links.push(l);
         }
+        if (pairs.size) for (const p of pairs.values()) put(p.a, p.b, { r, links: p.links });
+        else for (const a of ends(r.from, r.fromFiles)) for (const b of ends(r.to, r.toFiles)) put(a, b, { r });
       }
+      (D.codeLinks || []).forEach((l, i) => { if (!absorbed.has(i) && linkShown(l)) put(gate(l.from), gate(l.to), { r: l, codeLink: true }); });
       return [...agg.values()].map((w, i) => ({ ...w, id: 'w' + i, label: wireLabel(w) }));
     }
     function verb(it) {
-      if (it.derived) return it.r.kind === 'grpc' ? 'gRPC client' : 'imports';
-      if (it.codeLink) return isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
+      if (it.codeLink) return isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC client of ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
       const p = it.r.protocol;
       return p ? `${it.r.kind} · ${p.length <= 5 ? p.toUpperCase().replace('GRPC', 'gRPC') : p}` : it.r.kind;
     }
@@ -151,12 +153,17 @@
         // A call drawn straight between two declaration cards needs no words: the arrow says it all.
         if (it.codeLink && it.r.kind === 'call' && it.r.from === w.a && it.r.to === w.b) return '';
         if (it.codeLink && it.r.kind === 'rpc' && it.r.from === w.a && it.r.to === w.b) return 'gRPC';
+        // A relation drawn between code cards names the calls behind it.
+        if (it.links && (byId.get(w.a).code || byId.get(w.b).code)) {
+          const ls = [...new Set(it.links.flatMap((l) => l.labels))];
+          return verb(it) + ': ' + (ls.length <= 2 ? ls.join(', ') : ls.slice(0, 2).join(', ') + ' +' + (ls.length - 2));
+        }
         const into = isAncestor(w.b, it.r.to) ? ' → ' + name(it.r.to) : '';
         const from = isAncestor(w.a, it.r.from) ? name(it.r.from) + ': ' : '';
         return from + verb(it) + into;
       }
       const counts = new Map();
-      for (const it of w.items) { const v = it.codeLink ? (isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.derived ? verb(it) : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
+      for (const it of w.items) { const v = it.codeLink ? (isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
       return [...counts].map(([v, n]) => `${n} ${v}`).join(', ');
     }
 
@@ -301,14 +308,16 @@
         }
       };
       walk(laid);
-      const card = (c, group) => `<div class="${nodeClass(c.id, group)}" data-id="${esc(c.id)}" style="left:${c.x}px;top:${c.y}px;width:${c.width}px;height:${c.height}px;--k:var(--c-${esc(byId.get(c.id).kind)})">${cardHTML(c.id, group)}</div>`;
+      // A card's tooltip is what an agent wrote about it (briefs/describe.md), or its map summary.
+      const tip = (id) => { const e = byId.get(id); const t = e.text || e.summary; return t ? ` title="${esc(t)}"` : ''; };
+      const card = (c, group) => `<div class="${nodeClass(c.id, group)}" data-id="${esc(c.id)}"${tip(c.id)} style="left:${c.x}px;top:${c.y}px;width:${c.width}px;height:${c.height}px;--k:var(--c-${esc(byId.get(c.id).kind)})">${cardHTML(c.id, group)}</div>`;
       $('#nodes').innerHTML = groups.map((c) => card(c, true)).join('') + leaves.map((c) => card(c, false)).join('');
 
       const svg = $('#wires');
       svg.setAttribute('width', laid.width);
       svg.setAttribute('height', laid.height);
       const byWire = new Map((laid.edges || []).map((e) => [e.id, e]));
-      let h = '<defs>' + ['calls', 'data', 'deploys', 'derived', 'code', 'rpc', 'iface', 'inherit', 'other', 'hot'].map((t) =>
+      let h = '<defs>' + ['calls', 'data', 'deploys', 'code', 'rpc', 'iface', 'inherit', 'other', 'hot'].map((t) =>
         `<marker id="ah-${t}" viewBox="0 0 10 10" refX="9.5" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.5L10,5L0,9.5z" style="fill:${t === 'hot' ? 'var(--accent)' : `var(--w-${t})`}"/></marker>`).join('') + '</defs>';
       let labels = '';
       current.forEach((w, i) => {
@@ -561,8 +570,14 @@
         return '<p>' + inline(block) + '</p>';
       }).join('');
     }
-    const relItem = (r, dir) => `<li><span class="rk">${esc(dir === 'out' ? r.kind : r.kind + ' this, from')}${r.protocol ? ' · ' + esc(r.protocol) : ''}${r.inferred ? ' · inferred' : ''}</span><br>${elLink(dir === 'out' ? r.to : r.from)}${r.summary ? '<br>' + esc(r.summary) : ''}${evList(r.evidence)}</li>`;
-    const derivedItem = (d, dir) => `<li><span class="rk">${esc(d.kind === 'grpc' ? 'gRPC client of' : 'imports code of')}${dir === 'in' ? ' this, from' : ''}</span><br>${elLink(dir === 'out' ? d.to : d.from)}<br><code>${esc(d.labels.join(', '))}</code>${evList(d.evidence)}</li>`;
+    // The code links behind a relation, as "from → to" lines.
+    const linkList = (links, limit = 12) => {
+      const ls = links.filter(linkShown);
+      if (!ls.length) return '';
+      const li = (l) => `<li>${elLink(l.from)} <span class="rk">${esc(verb({ r: l, codeLink: true }))}</span> ${elLink(l.to)}</li>`;
+      return `<ul class="ev">${ls.slice(0, limit).map(li).join('')}${ls.length > limit ? `<li class="rk">and ${ls.length - limit} more</li>` : ''}</ul>`;
+    };
+    const relItem = (r, dir) => `<li><span class="rk">${esc(dir === 'out' ? r.kind : r.kind + ' this, from')}${r.protocol ? ' · ' + esc(r.protocol) : ''}${r.inferred ? ' · inferred' : ''}</span><br>${elLink(dir === 'out' ? r.to : r.from)}${r.summary ? '<br>' + esc(r.summary) : ''}${evList(r.evidence)}${r.links?.length ? '<p class="rk">In the code:</p>' + linkList(r.links.map((i) => D.codeLinks[i])) : ''}</li>`;
     function fileTree(list, limit) {
       const show = list.slice(0, limit);
       let h = '<ul class="files">', cur = null;
@@ -586,10 +601,11 @@
       const lines = e.end && e.end !== e.line ? `${e.line}-${e.end}` : String(e.line || '');
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(name(e.id))}</h1><p>${kindChip(e)}<span class="chip">${esc(e.decl)}</span>${e.role ? `<span class="chip">${roleIcon(e.role)}${esc(ROLES[e.role][0])}</span>` : ''}</p>`;
       h += `<p>${fileLink(e.path, lines)}</p>`;
+      if (e.text) h += `<p class="desc">${esc(e.text)}</p>`;
       const isCall = (l) => l.kind === 'call' || l.kind === 'rpc';
       const outs = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.to === e.id);
       const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : '') + (l?.via ? ' · through an interface' : '') + (l && isHier(l) ? ' · ' + l.kind : '');
-      const item = (id, l) => { const x = byId.get(id); return `<li>${roleIcon(x?.role)}${elLink(id)} <span class="rk">${esc(x?.decl || '')}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span></li>`; };
+      const item = (id, l, said) => { const x = byId.get(id); return `<li>${roleIcon(x?.role)}${elLink(id)} <span class="rk">${esc(x?.decl || '')}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span>${said && x?.text ? '<br>' + esc(x.text) : ''}</li>`; };
       h += section(`Calls (${outs.length})`, outs.length ? `<ul class="rl">${outs.map((l) => item(l.to, l)).join('')}</ul>` : '');
       h += section(`Called by (${ins.length})`, ins.length ? `<ul class="rl">${ins.map((l) => item(l.from, l)).join('')}</ul>` : '');
       // The class hierarchy: what this type builds on (linked when it is in the repository) and what builds on it.
@@ -598,7 +614,7 @@
       if (e.supers?.length) h += section('Extends or implements', `<ul class="rl">${e.supers.map((n) => { const l = ups.find((u) => u.labels.includes(n)); return l ? item(l.to, l) : `<li><code>${esc(n)}</code> <span class="rk">declared outside this repository's own code</span></li>`; }).join('')}</ul>`);
       if (downs.length) h += section(`Subtypes (${downs.length})`, `<ul class="rl">${downs.map((l) => item(l.from, l)).join('')}</ul>`);
       const cs = children(e.id);
-      h += section('Methods', cs.length ? `<ul class="rl">${cs.map((c) => item(c)).join('')}</ul>` : '');
+      h += section('Methods', cs.length ? `<ul class="rl">${cs.map((c) => item(c, null, true)).join('')}</ul>` : '');
       const file = byId.get('f:' + e.path);
       if (!D.index) h += '<p class="rk">Calls aren\'t shown: this commit hasn\'t been indexed. Run <code>ortel index</code>, then build the site again.</p>';
       else if (file?.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(file.noIndex.reason)}.${file.noIndex.docs ? ` <a href="${esc(file.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
@@ -610,20 +626,22 @@
       const crumbs = ancestors(e.id).reverse().map(elLink).join(' <span>›</span> ');
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}${e.lang ? `<span class="chip">${esc(e.lang)}</span> ` : ''}${e.generated ? '<span class="chip">generated</span>' : ''}${e.test ? '<span class="chip">test</span>' : ''}</p>`;
       h += `<p>${e.kind === 'file' ? fileLink(e.path) : `<code>${esc(e.path || '(repository root)')}</code> · ${e.files} files`}</p>`;
+      if (e.text) h += `<p class="desc">${esc(e.text)}</p>`;
       if (e.kind === 'file') {
         if (e.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(e.noIndex.reason)}.${e.noIndex.docs ? ` <a href="${esc(e.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
         if (e.symbols?.length) h += section('Declares', `<ul class="files">${e.symbols.map((x) => {
           const node = 's:' + e.path + '#' + x.name;
           const label = byId.has(node) ? `<a class="el" data-go="${esc(node)}" href="#${esc(node)}">${esc(x.name)}</a>` : esc(x.name);
           const line = x.line && fileURL(e.path) ? ` <a class="lang" href="${esc(fileURL(e.path, String(x.line)))}" target="_blank" rel="noopener">L${x.line}</a>` : '';
-          return `<li><span class="lang">${esc(x.kind)}</span> ${roleIcon(x.role)}${label}${line}</li>`;
+          const said = byId.get(node)?.text;
+          return `<li><span class="lang">${esc(x.kind)}</span> ${roleIcon(x.role)}${label}${line}${said ? `<br><span class="said">${esc(said)}</span>` : ''}</li>`;
         }).join('')}</ul>`);
         const outs = (D.codeLinks || []).filter((l) => linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => linkShown(l) && l.to === e.id);
         h += section('Uses', outs.length ? `<ul class="rl">${outs.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imports')}</span> <code>${esc(l.labels.join(', '))}</code><br>${elLink(l.to)}</li>`).join('')}</ul>` : '');
         h += section('Used by', ins.length ? `<ul class="rl">${ins.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imported by')}</span><br>${elLink(l.from)}</li>`).join('')}</ul>` : '');
       } else {
         const cs = visKids(e.id);
-        h += section('Inside', `<ul class="rl">${cs.map((c) => { const x = byId.get(c); return `<li>${kindChip(x)}${elLink(c)}${x.kind === 'folder' ? ` · ${x.files} files` : x.symbols?.length ? ` · ${x.symbols.length} declarations` : ''}</li>`; }).join('')}</ul>`);
+        h += section('Inside', `<ul class="rl">${cs.map((c) => { const x = byId.get(c); return `<li>${kindChip(x)}${elLink(c)}${x.kind === 'folder' ? ` · ${x.files} files` : x.symbols?.length ? ` · ${x.symbols.length} declarations` : ''}${x.text ? '<br>' + esc(x.text) : ''}</li>`; }).join('')}</ul>`);
         const into = (D.codeLinks || []).filter((l) => linkShown(l) && l.to === e.id);
         h += section('Used by', into.length ? `<ul class="rl">${into.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imported by')}</span><br>${elLink(l.from)}</li>`).join('')}</ul>` : '');
       }
@@ -635,13 +653,14 @@
       const crumbs = ancestors(id).reverse().map(elLink).join(' <span>›</span> ');
       let h = `<div class="crumb">${crumbs || '<a data-go="" href="#">Overview</a>'}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}<code class="id">${esc(e.id)}</code></p>`;
       h += `<p>${esc(e.summary)}</p>`;
+      if (e.text) h += `<div class="md desc">${md(e.text)}</div>`;
       if (e.details) h += `<div class="md">${md(e.details)}</div>`;
       h += chips(e.tech);
       const outs = (D.relations || []).filter((r) => r.from === id), ins = (D.relations || []).filter((r) => r.to === id);
       h += section('Uses', outs.length ? `<ul class="rl">${outs.map((r) => relItem(r, 'out')).join('')}</ul>` : '');
       h += section('Used by', ins.length ? `<ul class="rl">${ins.map((r) => relItem(r, 'in')).join('')}</ul>` : '');
       const cs = children(id);
-      h += section('Inside', cs.length ? `<ul class="rl">${cs.map((c) => `<li>${kindChip(byId.get(c))}${elLink(c)}<br>${esc(byId.get(c).summary)}</li>`).join('')}</ul>` : '');
+      h += section('Inside', cs.length ? `<ul class="rl">${cs.map((c) => { const x = byId.get(c); const t = x.summary || x.text; return `<li>${kindChip(x)}${elLink(c)}${t ? '<br>' + esc(t) : ''}</li>`; }).join('')}</ul>` : '');
       const facts = [];
       if (e.langs) facts.push(`<p>Languages: ${Object.entries(e.langs).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l, n]) => `${esc(l)} ${n}`).join(', ')}</p>`);
       if (e.units?.length) facts.push(`<p>Build and deploy units:</p>${chips(e.units.map((u) => `${u.kind} ${u.name}`))}`);
@@ -650,8 +669,6 @@
       if (e.routes?.length) facts.push(`<p>HTTP routes:</p>${chips(e.routes)}`);
       if (e.env?.length) facts.push(`<p>Reads environment variables:</p>${chips(e.env)}`);
       h += section('From the code', facts.join(''));
-      const dOut = (D.derived || []).filter((d) => d.from === id), dIn = (D.derived || []).filter((d) => d.to === id);
-      h += section('Arrows found in the code', dOut.length + dIn.length ? `<ul class="rl">${dOut.map((d) => derivedItem(d, 'out')).join('')}${dIn.map((d) => derivedItem(d, 'in')).join('')}</ul>` : '');
       h += section('Owns', e.paths?.length ? chips(e.paths) : '');
       const fl = filesOf.get(id) || [];
       h += section(`Files (${fl.length}${e.filesTotal > fl.length ? `, ${e.filesTotal} with what is inside` : ''})`, fl.length ? fileTree(fl, fileLimit) : '');
@@ -660,13 +677,13 @@
     }
     function wirePage(w) {
       let h = `<div class="crumb"><a data-go="" href="#">Overview</a></div><h1>${esc(name(w.a))} → ${esc(name(w.b))}</h1>`;
-      h += `<p>${w.items.length === 1 ? 'One arrow' : w.items.length + ' arrows'} between these cards${w.type === 'derived' ? ', found in the code' : ''}.</p><ul class="rl">`;
+      h += `<p>${w.items.length === 1 ? 'One arrow' : w.items.length + ' arrows'} between these cards.</p><ul class="rl">`;
       for (const it of w.items) {
         const r = it.r;
         h += `<li>${elLink(r.from)} <span class="rk">${esc(verb(it))}</span> ${elLink(r.to)}`;
         if (r.summary) h += '<br>' + esc(r.summary);
         if (r.labels) h += `<br><code>${esc(r.labels.join(', '))}</code>`;
-        h += evList(r.evidence) + '</li>';
+        h += (it.links ? linkList(it.links, 40) : evList(r.evidence)) + '</li>';
       }
       return h + '</ul>';
     }
@@ -685,7 +702,7 @@
       let h = `<div class="crumb"></div><h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
       h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click the + before its name to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
-      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + keyLine('inherit', 'extends or implements: a class or type and the one it builds on') + '</ul>';
+      h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('code', 'calls, imports and gRPC clients found in the code, where the map has no relation for them') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + keyLine('inherit', 'extends or implements: a class or type and the one it builds on') + '</ul>';
       h += '<ul class="key">' + Object.keys(ROLES).map((r) => `<li>${roleIcon(r)}${esc(ROLES[r][0])}</li>`).join('') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
       h += section('Calls between declarations', indexStatus());
@@ -778,8 +795,8 @@
     });
     $('#p-close').addEventListener('click', () => setPanel(false));
     $('#p-open').addEventListener('click', () => { setPanel(true); showPanel(); });
-    for (const t of [tDerived, tDeploy, tInfra, tGen, tTest]) t.addEventListener('change', () => {
-      store.set('derived', tDerived.checked); store.set('deploy', tDeploy.checked); store.set('infra', tInfra.checked); store.set('gen', tGen.checked); store.set('test', tTest.checked);
+    for (const t of [tDeploy, tInfra, tGen, tTest]) t.addEventListener('change', () => {
+      store.set('deploy', tDeploy.checked); store.set('infra', tInfra.checked); store.set('gen', tGen.checked); store.set('test', tTest.checked);
       edgeSel = -1;
       layout();
       showPanel();

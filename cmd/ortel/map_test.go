@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsypniewski/ortel/internal/describe"
 	"github.com/dsypniewski/ortel/internal/mapjob"
 	"github.com/dsypniewski/ortel/internal/model"
 	"github.com/dsypniewski/ortel/internal/testrepo"
@@ -127,5 +128,64 @@ func TestMapFlow(t *testing.T) {
 	out, _ = ortelIn(t, dir, "map", "prepare")
 	if !strings.Contains(out, "Previous: shop/data/model/map.json") || strings.Contains(out, job.ID) {
 		t.Errorf("prepare with a map:\n%s", out)
+	}
+
+	testDescribe(t, dir)
+}
+
+// testDescribe runs describe jobs on the applied map: prepare, a refused empty output, filled outputs applied,
+// then nothing left to do.
+func testDescribe(t *testing.T, dir string) {
+	out, code := ortelIn(t, dir, "describe", "prepare", "-max", "12")
+	if code != 0 || !strings.Contains(out, "describe jobs") {
+		t.Fatalf("describe prepare (%d): %s", code, out)
+	}
+	outputs, _ := filepath.Glob(filepath.Join(dir, ".cache", "jobs", "shop", "describe-*", describe.File))
+	if len(outputs) < 2 {
+		t.Fatalf("expected several jobs: %v\n%s", outputs, out)
+	}
+	if out, code := ortelIn(t, dir, "describe", "check", outputs[0]); code != 1 || !strings.Contains(out, "no text yet") {
+		t.Errorf("check of an empty output (%d): %s", code, out)
+	}
+	for i, o := range outputs {
+		if r := validate.JSONFile(filepath.Join(filepath.Dir(o), "job.json"), "job.schema.json"); !r.OK() {
+			t.Errorf("describe job.json fails its schema: %v", r.Issues)
+		}
+		s, err := describe.Read(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id := range s.Elements {
+			s.Elements[id] = "Owns " + id + "."
+		}
+		for p, f := range s.Files {
+			f.Text = "The file " + p + "."
+			for k := range f.Symbols {
+				f.Symbols[k] = "Does " + k + "."
+			}
+			s.Files[p] = f
+		}
+		b, _ := json.Marshal(s)
+		os.WriteFile(o, b, 0o644)
+		out, code := ortelIn(t, dir, "describe", "apply", o)
+		if code != 0 {
+			t.Fatalf("describe apply (%d): %s", code, out)
+		}
+		if last := i == len(outputs)-1; last != strings.Contains(out, "everything is described") {
+			t.Errorf("apply %d of %d: %s", i+1, len(outputs), out)
+		}
+	}
+	if out, _ := ortelIn(t, dir, "describe", "prepare"); !strings.Contains(out, "is described") {
+		t.Errorf("prepare with nothing to do: %s", out)
+	}
+	if out, code := ortelIn(t, dir, "validate"); code != 0 {
+		t.Errorf("validate with descriptions (%d): %s", code, out)
+	}
+	ortelIn(t, dir, "build-site")
+	data, _ := os.ReadFile(filepath.Join(dir, ".cache", "site", "shop", "data.js"))
+	for _, want := range []string{"Owns shop.frontend.", "The file src/frontend/main.go.", "Does main."} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("site data lacks %s", want)
+		}
 	}
 }

@@ -104,7 +104,9 @@ internal/gitx        blobless clones, tree listings, batched blob reads (shells 
 internal/facts       fact extractors per file type, build units, snapshots and their cache
 internal/model       the map: elements, ownership of files, the rules, the id registry
 internal/mapjob      map jobs: manifest, facts digest, brief and source checkout for the agent
-internal/view        what the viewer reads: the map plus facts per element, arrows derived from facts, file owners
+internal/index       runs each language's SCIP indexer and reads calls and the class hierarchy from the indexes
+internal/describe    describe jobs: plan, check and merge what agents write about elements, files and declarations
+internal/view        what the viewer reads: the map, facts per element, the code, links between code, descriptions
 internal/testrepo    fixture git repositories for tests
 schemas/             JSON schemas for every file ortel reads or writes (embedded in the binary)
 templates/           what `ortel init` writes
