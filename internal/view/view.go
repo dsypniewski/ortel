@@ -324,6 +324,14 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 				}
 				found[ev.Path] = append(found[ev.Path], inLines(byFile[ev.Path], ev.Lines)...)
 				kind, value, _ := strings.Cut(ev.Fact, ":")
+				if len(found[ev.Path]) == 0 {
+					// A fact that names a declaration (a Terraform resource, a CI job, a gRPC service).
+					for _, s := range byFile[ev.Path] {
+						if s.sym.Kind == kind && s.sym.Name == value {
+							found[ev.Path] = append(found[ev.Path], s.id)
+						}
+					}
+				}
 				if kind == "grpc-serves" {
 					// What serves the service: the type whose methods serve its rpcs, or the handlers bound to them.
 					for _, n := range v.serving[value] {
@@ -356,6 +364,21 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 				for _, n := range found[f] {
 					if !slices.Contains(nodes, n) {
 						nodes = append(nodes, n)
+					}
+				}
+			}
+			if len(nodes) == 0 {
+				// An end the evidence cites nothing in, such as the API a service exposes: the definition of the
+				// gRPC service a cited server or client names, when it sits inside that end.
+				for _, ev := range r.Evidence {
+					kind, value, _ := strings.Cut(ev.Fact, ":")
+					if kind != "grpc-serves" && kind != "grpc-calls" {
+						continue
+					}
+					for _, s := range v.symIDs {
+						if s.sym.Kind == "proto-service" && s.sym.Name == value && within(elOf[s.id], end.el) && !slices.Contains(nodes, s.id) {
+							nodes = append(nodes, s.id)
+						}
 					}
 				}
 			}

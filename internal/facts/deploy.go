@@ -84,10 +84,54 @@ func firstField(s string) string {
 	return ""
 }
 
+// jobSpans finds each job of a GitHub workflow, by name, with its first and last lines: the keys one level in
+// below a top-level "jobs:", each running until the next one or the next top-level key (trailing blank and
+// comment lines left out).
+func jobSpans(src []byte) map[string][2]int {
+	out := map[string][2]int{}
+	lines := strings.Split(string(src), "\n")
+	in, indent, cur, last := false, -1, "", 0
+	closeJob := func() {
+		if cur != "" {
+			out[cur] = [2]int{out[cur][0], last}
+		}
+		cur = ""
+	}
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if t == "" || strings.HasPrefix(t, "#") || t == "---" {
+			continue
+		}
+		ind := len(l) - len(strings.TrimLeft(l, " "))
+		if ind == 0 {
+			closeJob()
+			in = strings.HasPrefix(t, "jobs:")
+			indent = -1
+			continue
+		}
+		if !in {
+			continue
+		}
+		if indent < 0 {
+			indent = ind
+		}
+		if ind == indent {
+			if k, _, ok := strings.Cut(t, ":"); ok {
+				closeJob()
+				cur = strings.Trim(k, `"'`)
+				out[cur] = [2]int{i + 1, i + 1}
+			}
+		}
+		last = i + 1
+	}
+	closeJob()
+	return out
+}
+
 // ---------- YAML: Kubernetes, kustomize, skaffold, Helm, GitHub workflows ----------
 
 var yamlExtractor = &Extractor{
-	ID: "yaml", Version: 2,
+	ID: "yaml", Version: 3,
 	Match:   func(p string) bool { e := ext(p); return e == ".yaml" || e == ".yml" },
 	Extract: extractYAML,
 }
@@ -98,9 +142,25 @@ var (
 	helmImageRe = regexp.MustCompile(`(?m)^\s*(?:-\s*)?image:\s*(.+?)\s*$`)
 )
 
+// isTemplate reports whether YAML is a Helm or Go template: it holds "{{" other than a GitHub Actions
+// expression's "${{".
+func isTemplate(src []byte) bool {
+	for i := bytes.Index(src, []byte("{{")); i >= 0; {
+		if i == 0 || src[i-1] != '$' {
+			return true
+		}
+		j := bytes.Index(src[i+2:], []byte("{{"))
+		if j < 0 {
+			return false
+		}
+		i += 2 + j
+	}
+	return false
+}
+
 func extractYAML(src []byte) Facts {
 	f := Facts{Lang: "yaml"}
-	if bytes.Contains(src, []byte("{{")) {
+	if isTemplate(src) {
 		// A Helm or Go template: not valid YAML until rendered. Keep what the raw text shows.
 		f.Lang = "yaml-template"
 		names := helmNameRe.FindAllStringSubmatch(string(src), -1)
@@ -131,13 +191,13 @@ func extractYAML(src []byte) Facts {
 		if doc == nil {
 			continue
 		}
-		yamlDoc(&f, doc)
+		yamlDoc(&f, doc, src)
 	}
 	f.normalize()
 	return f
 }
 
-func yamlDoc(f *Facts, doc map[string]any) {
+func yamlDoc(f *Facts, doc map[string]any, src []byte) {
 	api, _ := doc["apiVersion"].(string)
 	kind, _ := doc["kind"].(string)
 	switch {
@@ -193,8 +253,11 @@ func yamlDoc(f *Facts, doc map[string]any) {
 		// GitHub Actions workflow.
 		f.Lang = "github-workflow"
 		jobs, _ := doc["jobs"].(map[string]any)
+		spans := jobSpans(src)
 		for name, j := range jobs {
-			f.sym("workflow-job", name, "")
+			sp := spans[name]
+			f.symAt("workflow-job", name, "", sp[0])
+			f.Symbols[len(f.Symbols)-1].End = sp[1]
 			jm, _ := j.(map[string]any)
 			for _, st := range list(jm["steps"]) {
 				if sm, ok := st.(map[string]any); ok {

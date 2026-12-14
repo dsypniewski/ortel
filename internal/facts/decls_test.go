@@ -147,3 +147,72 @@ func TestRefLines(t *testing.T) {
 		t.Errorf("env-read PORT lines: %v", got)
 	}
 }
+
+// The blocks of API definitions and infrastructure files that are declarations carry their lines too.
+func TestBlockSpans(t *testing.T) {
+	proto := `syntax = "proto3";
+// A comment with { braces }.
+service CartService {
+  rpc AddItem(AddItemRequest) returns (Empty) {}
+  /* spans
+     lines */
+  rpc GetCart(GetCartRequest)
+      returns (stream Cart) {
+    option deprecated = true;
+  }
+  rpc Empty(Empty) returns (Empty);
+}
+message Cart { string id = 1; }
+`
+	tf := `resource "null_resource" "apply" {
+  provisioner "local-exec" {
+    command = "kubectl apply -k ../kustomize"
+  }
+}
+
+# a comment
+data "google_project" "p" {}
+module "redis" {
+  source = "./redis"
+}
+variable "env" {
+  type = string
+}
+`
+	wf := `name: ci
+on:
+  push:
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: go test
+
+  # the deploy job
+  "deploy":
+    needs: test
+    steps:
+      - run: skaffold run
+env:
+  X: y
+`
+	cases := []struct{ name, got, want string }{
+		{"proto", spansOf(extractProto([]byte(proto))),
+			"proto-service CartService@3-12, proto-rpc CartService.AddItem@4-4, proto-rpc CartService.Empty@11-11, proto-rpc CartService.GetCart@7-10"},
+		{"terraform", spansOf(extractTerraform([]byte(tf))),
+			"tf-data google_project.p@8-8, tf-module redis@9-11, tf-resource null_resource.apply@1-5"},
+		{"workflow", spansOf(extractYAML([]byte(wf))),
+			"workflow-job deploy@11-14, workflow-job test@5-8"},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", c.name, c.got, c.want)
+		}
+	}
+	// Variables are symbols with lines, but not declarations.
+	for _, s := range extractTerraform([]byte(tf)).Symbols {
+		if s.Kind == "tf-variable" && (s.Line != 12 || s.End != 14) {
+			t.Errorf("variable lines %d-%d", s.Line, s.End)
+		}
+	}
+}

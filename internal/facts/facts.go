@@ -229,10 +229,15 @@ type Decl struct {
 	Symbol
 }
 
-// declKinds are the symbol kinds that are declarations.
-var declKinds = map[string]bool{"type": true, "class": true, "interface": true, "func": true, "method": true, "module": true}
+// declKinds are the symbol kinds that are declarations: code, plus the blocks of API definitions and
+// infrastructure files that the map's relations point at (gRPC services and their rpcs, Terraform resources,
+// data sources and modules, and CI jobs).
+var declKinds = map[string]bool{
+	"type": true, "class": true, "interface": true, "func": true, "method": true, "module": true,
+	"proto-service": true, "proto-rpc": true, "tf-resource": true, "tf-data": true, "tf-module": true, "workflow-job": true,
+}
 
-// Decls lists a file's declarations, types and functions first, then methods, each group in symbol order. A
+// Decls lists a file's declarations, types and functions first, then methods and rpcs, each group in symbol order. A
 // generated file has none.
 func Decls(fa *Facts) []Decl {
 	if fa == nil || fa.Generated {
@@ -252,7 +257,7 @@ func Decls(fa *Facts) []Decl {
 		if !declKinds[s.Kind] {
 			continue
 		}
-		if s.Kind == "method" {
+		if s.Kind == "method" || s.Kind == "proto-rpc" {
 			methods = append(methods, Decl{Symbol: s})
 			continue
 		}

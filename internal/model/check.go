@@ -285,7 +285,7 @@ func (c *checker) checkAgainstFacts(m *Map, snap *facts.Snapshot, exclude []stri
 		}
 		for _, e := range r.Evidence {
 			if f := files[e.Path]; f != nil && e.Lines == "" && len(facts.Decls(f.Facts)) > 0 && !placed(f.Facts, e.Fact) {
-				c.warnf(where, "evidence %s: say where in the code it happens, with lines (or a fact that has a line, such as grpc-calls, env-read or an import), so the arrow can start at the code that does it", e.Path)
+				c.warnf(where, "evidence %s: say where in the code it happens, with lines (or a fact that has a line, such as grpc-calls, env-read, an import, or a declaration such as tf-resource or workflow-job), so the arrow can start at the code that does it", e.Path)
 			}
 		}
 	}
@@ -374,17 +374,21 @@ func runnable(u facts.Unit) bool {
 	return false
 }
 
-// hasFact reports whether a file's facts include a fact written as kind:value.
-// placed reports whether a cited fact says where in a code file it happens: a ref the facts give lines for, or
-// an import (the indexes record which declarations use each library).
+// placed reports whether a cited fact says where in a code file it happens: a ref the facts give lines for, a
+// declaration it names (a Terraform resource, a CI job, a gRPC service), or an import (the indexes record which
+// declarations use each library).
 func placed(fa *facts.Facts, fact string) bool {
 	kind, val, ok := strings.Cut(fact, ":")
 	if !ok {
 		return false
 	}
-	return kind == "import" || len(fa.RefLines(kind, val)) > 0
+	if kind == "import" || len(fa.RefLines(kind, val)) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(facts.Decls(fa), func(d facts.Decl) bool { return d.Kind == kind && d.Name == val && d.Line > 0 })
 }
 
+// hasFact reports whether a file's facts include a fact written as kind:value.
 func hasFact(f *facts.File, fact string) bool {
 	if f.Facts == nil {
 		return false

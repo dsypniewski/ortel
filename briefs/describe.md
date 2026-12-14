@@ -1,12 +1,13 @@
 ---
-brief: describe@2
+brief: describe@3
 ---
 
 # Brief: describe what the code does
 
 You are writing the descriptions a developer reads when they open a box in an Ortel map: for each element, what
 it does and what it is responsible for; for each file, what it is for; for each declaration (type, class,
-interface, function, method, constructor, or a file's top-level code), what it does. People use these to find their way around a system they don't know,
+interface, function, method, constructor, a file's top-level code, a gRPC service or rpc, a Terraform resource,
+data source or module, or a CI job), what it does. People use these to find their way around a system they don't know,
 so every text must be accurate, specific to this code, and quick to read.
 
 ## Your inputs (paths in `job.json`, relative to the workspace)
@@ -19,7 +20,11 @@ so every text must be accurate, specific to this code, and quick to read.
     `checkoutService.PlaceOrder`), with `@line` added when an earlier declaration in the file has the same name.
     A constructor's key is `Type.Type` (Java, C#) or `Class.constructor` (JavaScript). Two keys aren't names in the
     code: `(top level)` is the code that runs when the file loads, outside every function and class, and
-    `__main__` is Python's `if __name__ == "__main__":` block.
+    `__main__` is Python's `if __name__ == "__main__":` block. In other files a key is the block's name: a gRPC
+    service (`CartService`) and its rpcs (`CartService.AddItem`) in a `.proto` file, a Terraform resource or data
+    source (`google_container_cluster.my_cluster`) or module (`redis`), and a job of a GitHub workflow (`deploy`).
+    Say what each does in this system: what an rpc takes and returns and what it is for, what a resource
+    creates, what a job runs and when.
 - `inputs.map`: the project's map. Each element has a `name`, `summary`, `details` and the `paths` it owns, and
   relations to other elements. Use it for context; your element texts go further than its summaries.
 - `inputs.source`: the repository checked out at the map's commit. Read the files there. Don't edit them.

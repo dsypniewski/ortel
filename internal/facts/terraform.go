@@ -6,7 +6,7 @@ import (
 )
 
 var terraformExtractor = &Extractor{
-	ID: "terraform", Version: 1,
+	ID: "terraform", Version: 2,
 	Match:   func(p string) bool { return ext(p) == ".tf" },
 	Extract: extractTerraform,
 }
@@ -20,6 +20,7 @@ var (
 
 // extractTerraform reads top-level blocks of a .tf file with a brace-counting line scanner: resources, data
 // sources, modules (with their source), providers, variables, outputs, and required_providers as dependencies.
+// Each block's symbol carries its first and last lines.
 func extractTerraform(src []byte) Facts {
 	f := Facts{Lang: "terraform"}
 	lines := strings.Split(stripHCLComments(string(src)), "\n")
@@ -29,7 +30,8 @@ func extractTerraform(src []byte) Facts {
 	var inReqProv bool  // inside terraform { required_providers { … } }
 	var provName string // inside one required provider entry
 	var prov Dep
-	for _, line := range lines {
+	open := -1 // the symbol of the open top-level block, if any
+	for n, line := range lines {
 		t := strings.TrimSpace(line)
 		if depth == 0 {
 			if m := tfBlockRe.FindStringSubmatch(t); m != nil {
@@ -37,11 +39,11 @@ func extractTerraform(src []byte) Facts {
 				if m[1] == "data" {
 					kind = "tf-data"
 				}
-				f.sym(kind, m[2]+"."+m[3], "")
-				top, topName = m[1], m[3]
+				f.symAt(kind, m[2]+"."+m[3], "", n+1)
+				top, topName, open = m[1], m[3], len(f.Symbols)-1
 			} else if m := tfNamedRe.FindStringSubmatch(t); m != nil {
-				f.sym("tf-"+m[1], m[2], "")
-				top, topName = m[1], m[2]
+				f.symAt("tf-"+m[1], m[2], "", n+1)
+				top, topName, open = m[1], m[2], len(f.Symbols)-1
 			} else if strings.HasPrefix(t, "terraform") && strings.HasSuffix(t, "{") {
 				top, topName = "terraform", ""
 			} else {
@@ -83,6 +85,10 @@ func extractTerraform(src []byte) Facts {
 		depth += strings.Count(line, "{") - strings.Count(line, "}")
 		if depth < 0 {
 			depth = 0
+		}
+		if depth == 0 && open >= 0 {
+			f.Symbols[open].End = n + 1
+			open = -1
 		}
 		if inReqProv && provName != "" && depth <= 2 {
 			f.Deps = append(f.Deps, prov)

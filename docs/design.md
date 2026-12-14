@@ -600,12 +600,15 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   to declaration when both are open, labelled with the calls ("calls · gRPC: CartService.GetCart"), and doesn't
   draw those links again. A relation with no code behind it (to an external system, a datastore, over HTTP) ends at its element's
   card, or, once the card is open, at the code its evidence points at (`fromCode`, `toCode`), as low as the
-  evidence allows: the declaration holding the cited lines (or every outermost declaration a cited range spans);
+  evidence allows: the declaration holding the cited lines (or every outermost declaration a cited range spans),
+  or the declaration a cited fact names (a Terraform resource, a CI job, a gRPC service);
   for a cited gRPC server, the type whose methods serve the service (or the Node handlers bound to it), as the
   index's rpc links found it; for any other cited fact the facts place on lines (gRPC clients, environment
   variables read, HTTP routes), the declarations holding those lines; the declarations that use a library the
   evidence cites as imported (`import:X` facts, matched against the libraries the indexes record each declaration
-  using); or else the cited file. Lines outside every declaration land on the file's top-level code (below). Code
+  using); or else the cited file. An end the evidence cites nothing in (the API a service exposes) gets the
+  definition of the gRPC service a cited server or client names, when its `.proto` file is inside that end.
+  Lines outside every declaration land on the file's top-level code (below). Code
   links no relation stands for are drawn on their own at every level; between two containers they show what the
   map is missing. A facts gRPC link is left out when the index already follows that file's calls to the same
   service, wherever the index lands.
@@ -640,6 +643,14 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   last line (JavaScript's end where their braces close, and its class methods are declarations too; Java and C#
   constructors are methods), every line of each gRPC client and server, environment variable read and HTTP route,
   the function a Node server binds to each rpc (`grpc-handler`), and nothing about calls.
+- **Decision (2026-12-14): infrastructure blocks are declarations.** The proto@2, terraform@2 and yaml@3 extractors
+  record the lines of gRPC services and their rpcs, of every top-level Terraform block, and of each GitHub
+  workflow job, and `facts.Decls` makes services, rpcs, Terraform resources, data sources and modules, and CI jobs
+  declarations: they get cards (an rpc inside its service), descriptions, and relations that cite them (by fact or
+  by lines) start and end at them. Messages, enums, variables, outputs and providers stay facts: relations rarely
+  point at them and they would crowd the cards. rpc links still join the client's method to the server's method;
+  they don't pass through the rpc cards. Kubernetes objects, kustomize patches, skaffold artifacts and Dockerfile
+  stages are next (CA-27).
 - **Decision (2026-12-14): code that runs when a file loads is a declaration.** In Python and JavaScript, the
   statements outside every function and class (after the imports) are one declaration of kind `module` named
   "(top level)", and Python's `if __name__ == "__main__":` block another named "__main__", with the entry icon. A
@@ -677,8 +688,8 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   JavaScript and TypeScript dependencies (`npm ci`, scripts off; Ortel writes a tsconfig.json for packages without
   one) and Python dependencies (a virtual environment per project under `.cache/envs/`, which scip-python runs in);
   each unit's `deps` in the manifest says whether that worked.
-- **Decision (2026-12-14): evidence says where in the code.** The map brief (map@3) asks for `lines` whenever a
-  relation cites a code file without a fact that has a line, and `ortel map check` warns when one doesn't, since
+- **Decision (2026-12-14): evidence says where in the code.** The map brief (map@4) asks for `lines` whenever a
+  relation cites a code file without a fact that has a line or names a declaration, and `ortel map check` warns when one doesn't, since
   such an arrow can only start at the whole file.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.

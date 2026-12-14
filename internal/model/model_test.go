@@ -110,6 +110,11 @@ func TestCheckGoodMap(t *testing.T) {
 	if issues := Check(p, &Registry{}, snap, nil); Errors(issues) > 0 || len(issues) > 0 {
 		t.Fatalf("good map has issues:\n%s", messages(issues))
 	}
+	// A fact that names a declaration says where it is.
+	p.Relations[0].Evidence = append(p.Relations[0].Evidence, Evidence{Path: "protos/shop.proto", Fact: "proto-service:CartService"}, Evidence{Path: "terraform/main.tf", Fact: "tf-resource:google_container_cluster.shop"})
+	if issues := Check(p, &Registry{}, snap, nil); len(issues) > 0 {
+		t.Fatalf("declaration facts:\n%s", messages(issues))
+	}
 }
 
 func TestCheckFindsMistakes(t *testing.T) {

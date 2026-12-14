@@ -8,8 +8,14 @@
   const KIND_ORDER = ['system', 'container', 'component', 'interface', 'datastore', 'infra_resource', 'external', 'actor', 'file', 'symbol', 'folder'];
   const KIND_NAME = { system: 'System', container: 'Container', component: 'Component', interface: 'Interface', datastore: 'Datastore', infra_resource: 'Infrastructure', external: 'External system', actor: 'Person', folder: 'Folder', file: 'File', symbol: 'Declaration' };
   const SYM_SHOWN = 8;
-  // How a declaration's kind reads: code that runs when its file loads is a declaration of kind module.
-  const declName = (k) => (k === 'module' ? 'top-level code' : k || '');
+  // How a declaration's kind reads: code that runs when its file loads is a declaration of kind module; the
+  // blocks of API definitions and infrastructure files read by what they are.
+  const DECL_NAMES = {
+    module: 'top-level code', 'proto-service': 'gRPC service', 'proto-rpc': 'rpc', 'proto-message': 'message', 'proto-enum': 'enum',
+    'tf-resource': 'Terraform resource', 'tf-data': 'Terraform data source', 'tf-module': 'Terraform module', 'tf-provider': 'Terraform provider',
+    'tf-variable': 'Terraform variable', 'tf-output': 'Terraform output', 'workflow-job': 'CI job',
+  };
+  const declName = (k) => DECL_NAMES[k] || k || '';
   // Icons for declarations with a special role (worked out in internal/view: Role).
   const ROLES = {
     entry: ['where the program starts', '<path d="M5 2.5v11l9-5.5z"/>'],
@@ -179,7 +185,8 @@
         const ft = [];
         if (callsOut.get(e.id)) ft.push(`calls ${callsOut.get(e.id)}`);
         if (callsIn.get(e.id)) ft.push(`called by ${callsIn.get(e.id)}`);
-        if (cs.length) ft.push(`${cs.length} ${cs.length === 1 ? 'method' : 'methods'}`);
+        const child = e.decl === 'proto-service' ? 'rpc' : 'method';
+        if (cs.length) ft.push(`${cs.length} ${child}${cs.length === 1 ? '' : 's'}`);
         if (ft.length) h += `<div class="ft">${ft.map((x) => `<span>${esc(x)}</span>`).join(' · ')}</div>`;
       }
       return h;

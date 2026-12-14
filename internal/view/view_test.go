@@ -80,6 +80,23 @@ func TestBuild(t *testing.T) {
 	if !reflect.DeepEqual(r.FromCode, []string{"s:src/frontend/boot.py#(top level)"}) || !reflect.DeepEqual(r.ToCode, []string{"s:src/cart/src/CartService.cs#CartService"}) {
 		t.Errorf("relation ends from fact lines: from %v, to %v", r.FromCode, r.ToCode)
 	}
+	// A cited fact that names a declaration lands on it, and an end the evidence cites nothing in (the API) gets
+	// the definition of the gRPC service a cited client calls.
+	m3 := *m
+	m3.Relations = []model.Relation{
+		{From: "shop.cart", To: "shop.cart.api", Kind: "exposes", Evidence: []model.Evidence{{Path: "protos/shop.proto", Fact: "proto-service:CartService"}}},
+		{From: "shop.frontend", To: "shop.cart.api", Kind: "calls", Evidence: []model.Evidence{{Path: "src/frontend/main.go", Fact: "grpc-calls:CartService"}}},
+	}
+	rs := view.Build(&m3, snap, view.Project{Name: "shop"}, "", nil, nil).Relations
+	if !reflect.DeepEqual(rs[0].ToCode, []string{"s:protos/shop.proto#CartService"}) || !reflect.DeepEqual(rs[1].ToCode, []string{"s:protos/shop.proto#CartService"}) {
+		t.Errorf("relation ends at a gRPC service: %v, %v", rs[0].ToCode, rs[1].ToCode)
+	}
+	// An rpc sits inside its service.
+	if i := slices.IndexFunc(v.Code, func(c view.Code) bool { return c.ID == "s:protos/shop.proto#CartService.AddItem" }); i < 0 {
+		t.Error("no rpc card")
+	} else if c := v.Code[i]; c.Parent != "s:protos/shop.proto#CartService" || c.Name != "AddItem" || c.Decl != "proto-rpc" {
+		t.Errorf("rpc card: %+v", c)
+	}
 	fe := el["shop.frontend"]
 	if fe.Files != 5 || fe.Langs["go"] == 0 || !strings.Contains(strings.Join(fe.Calls, ","), "CartService") || len(fe.Routes) == 0 || len(fe.Env) == 0 {
 		t.Errorf("frontend: %+v", fe)

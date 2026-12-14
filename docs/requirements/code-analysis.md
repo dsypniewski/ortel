@@ -49,13 +49,16 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   the container's edge.
 - **CA-15** *(done, user)* A relation with no code links behind it (to an external system, a datastore, over HTTP)
   is anchored as low as its evidence allows:
-  1. the declaration holding the cited lines, or every outermost declaration a cited range spans;
+  1. the declaration holding the cited lines, or every outermost declaration a cited range spans, or the
+     declaration a cited fact names (`tf-resource:X`, `workflow-job:X`, `proto-service:X`);
   2. for a cited gRPC server, the type whose methods serve the service, or the handlers bound to it;
   3. for another cited fact the facts place on lines (gRPC clients, environment variables read, HTTP routes), the
      declarations holding those lines;
   4. the declarations that use a library the evidence cites as imported (`import:X` facts, matched against the
      libraries the indexes record each declaration using);
-  5. otherwise the cited file.
+  5. otherwise the cited file;
+  6. an end the evidence cites nothing in (such as the API a service `exposes`) gets the definition of the gRPC
+     service a cited server or client names, when that `.proto` file sits inside the end.
 - **CA-16** *(done, user)* Code that runs when a file loads (outside every function and class) is a declaration
   of its own, so relations anchor there instead of at the file: "(top level)" in Python and JavaScript, and
   "__main__" for Python's `if __name__ == "__main__":` block. Library uses there are kept on it.
@@ -82,9 +85,13 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-22** *(done)* A use inside a C# constructor anchored at the file. Fixed by CA-24.
 - **CA-23** *(done)* A relation whose evidence names no import and no lines anchored at the file. Fixed by CA-26:
   the map check now flags such evidence.
-- **CA-27** *(open)* Files that aren't code (Terraform, Kubernetes, workflows, protos, skaffold) have no
-  declarations, so relations between infrastructure, and the interface end of `exposes`, stop at the file or the
-  element. Making their blocks declarations is the proposed next step.
+- **CA-27** *(partly done)* The blocks of files that aren't code are declarations with their lines: gRPC services
+  and their rpcs (an rpc sits inside its service), Terraform resources, data sources and modules, and the jobs of
+  GitHub workflows. Kubernetes objects, kustomize patches, skaffold artifacts and Dockerfile stages are still not,
+  so relations that cite them stop at the file. The interface end of `exposes` reaches the gRPC service only when
+  the interface element owns its `.proto` file.
+- **CA-30** *(done)* A GitHub workflow that uses `${{ … }}` expressions is read as a workflow, not mistaken for a
+  Helm template.
 - **CA-29** *(open)* An import that sits between two top-level statements counts as a use by the file's top-level
   code card, so that card may list a library only its functions use.
 - **CA-28** *(open)* A JavaScript top-level card has no entry icon, because a file can't tell whether

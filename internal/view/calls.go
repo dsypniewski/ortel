@@ -21,12 +21,15 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 	for _, d := range facts.Decls(fa) {
 		s := d.Symbol
 		c := Code{ID: "s:" + file + "#" + d.Key, Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End, Test: test, Role: Role(s, fa, test)}
-		if s.Kind == "method" {
+		switch s.Kind {
+		case "method", "proto-rpc": // inside their type or service
 			if t, m, ok := strings.Cut(s.Name, "."); ok && types[t] != "" {
 				c.Parent, c.Name = types[t], m
 			}
-		} else if _, ok := types[s.Name]; !ok && s.Kind != "func" && s.Kind != "module" {
-			types[s.Name] = c.ID
+		case "type", "class", "interface", "proto-service":
+			if _, ok := types[s.Name]; !ok {
+				types[s.Name] = c.ID
+			}
 		}
 		v.Code = append(v.Code, c)
 		v.symIDs = append(v.symIDs, symRef{c.ID, s})

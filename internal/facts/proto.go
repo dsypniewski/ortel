@@ -6,16 +6,31 @@ import (
 )
 
 var protoExtractor = &Extractor{
-	ID: "proto", Version: 1,
+	ID: "proto", Version: 2,
 	Match:   func(p string) bool { return ext(p) == ".proto" },
 	Extract: extractProto,
 }
 
 // extractProto reads a .proto file with a small tokenizer: package, imports, services with their rpcs, and
-// messages and enums (nested ones as Outer.Inner).
+// messages and enums (nested ones as Outer.Inner). Services and rpcs carry their lines, as declarations.
 func extractProto(src []byte) Facts {
 	f := Facts{Lang: "proto"}
-	toks := protoTokens(string(src))
+	toks, lns := protoTokens(string(src))
+	// closing finds the line of the brace that closes the one at token i.
+	closing := func(i int) int {
+		depth := 0
+		for j := i; j < len(toks); j++ {
+			switch toks[j] {
+			case "{":
+				depth++
+			case "}":
+				if depth--; depth == 0 {
+					return lns[j]
+				}
+			}
+		}
+		return lns[len(lns)-1]
+	}
 	// stack of open blocks: "message X", "enum X", "service X", or "" for anything else (options, oneofs…).
 	type block struct{ kind, name string }
 	var stack []block
@@ -55,7 +70,12 @@ func extractProto(src []byte) Facts {
 					full = outer + "." + name
 				}
 			}
-			f.sym("proto-"+t, full, "")
+			if t == "service" {
+				f.symAt("proto-service", full, "", lns[i])
+				f.Symbols[len(f.Symbols)-1].End = closing(i + 2)
+			} else {
+				f.sym("proto-"+t, full, "")
+			}
 			stack = append(stack, block{t, name})
 			i += 2
 		case t == "rpc" && len(stack) > 0 && stack[len(stack)-1].kind == "service":
@@ -84,7 +104,12 @@ func extractProto(src []byte) Facts {
 				j++
 				resp = readType()
 			}
-			f.sym("proto-rpc", stack[len(stack)-1].name+"."+name, req+" -> "+resp)
+			f.symAt("proto-rpc", stack[len(stack)-1].name+"."+name, req+" -> "+resp, lns[i])
+			end := lns[min(j, len(lns)-1)] // its ";", or the "{" of its options
+			if next(j) == "{" {
+				end = closing(j)
+			}
+			f.Symbols[len(f.Symbols)-1].End = end
 			i = j - 1
 		case t == "{":
 			stack = append(stack, block{})
@@ -99,9 +124,15 @@ func extractProto(src []byte) Facts {
 }
 
 // protoTokens splits proto source into identifiers, quoted strings and single punctuation characters, dropping
-// comments.
-func protoTokens(s string) []string {
+// comments, and the line each token is on.
+func protoTokens(s string) ([]string, []int) {
 	var toks []string
+	var lns []int
+	line := 1
+	add := func(t string) {
+		toks = append(toks, t)
+		lns = append(lns, line)
+	}
 	for i := 0; i < len(s); {
 		c := s[i]
 		switch {
@@ -112,8 +143,9 @@ func protoTokens(s string) []string {
 		case c == '/' && i+1 < len(s) && s[i+1] == '*':
 			end := strings.Index(s[i+2:], "*/")
 			if end < 0 {
-				return toks
+				return toks, lns
 			}
+			line += strings.Count(s[i:i+end+4], "\n")
 			i += end + 4
 		case c == '"' || c == '\'':
 			j := i + 1
@@ -126,23 +158,27 @@ func protoTokens(s string) []string {
 			if j >= len(s) {
 				j = len(s) - 1
 			}
-			toks = append(toks, `"`+s[i+1:j]+`"`)
+			add(`"` + s[i+1:j] + `"`)
+			line += strings.Count(s[i:j], "\n")
 			i = j + 1
 		case unicode.IsSpace(rune(c)):
+			if c == '\n' {
+				line++
+			}
 			i++
 		case isIdent(c):
 			j := i
 			for j < len(s) && (isIdent(s[j]) || s[j] == '.') {
 				j++
 			}
-			toks = append(toks, s[i:j])
+			add(s[i:j])
 			i = j
 		default:
-			toks = append(toks, string(c))
+			add(string(c))
 			i++
 		}
 	}
-	return toks
+	return toks, lns
 }
 
 func isIdent(c byte) bool {

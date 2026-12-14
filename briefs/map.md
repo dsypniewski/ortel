@@ -1,5 +1,5 @@
 ---
-brief: map@3
+brief: map@4
 ---
 
 # Brief: map a repository
@@ -93,7 +93,9 @@ Every element except the system, and every relation, needs evidence: `{"path": "
 - When code shows something no fact captures, cite the file with `lines` and a short `note`.
 - For a relation, say where in the code it happens. When you cite a code file, give the `lines` of the code that
   does it (the call, the query, the client it builds), unless the fact you cite already has a line: gRPC servers
-  and clients, environment variables read, HTTP routes, and imports. The viewer starts the arrow at the
+  and clients, environment variables read, HTTP routes, imports, and the blocks of API definitions and
+  infrastructure files (`proto-service:CartService`, `proto-rpc:CartService.AddItem`,
+  `tf-resource:null_resource.apply`, `tf-data:…`, `tf-module:…`, `workflow-job:deploy`). The viewer starts the arrow at the
   declaration holding those lines, so a file with no lines leaves it at the whole file, and `ortel map check`
   warns about it.
 - A relation nothing shows directly (you concluded it from reading) gets `"inferred": true` and a note saying why.
@@ -126,7 +128,7 @@ One JSON file at `output`:
 {
   "format": 1,
   "repos": [{ "id": "REPO", "commit": "COMMIT", "tree": "TREE" }],
-  "analysis": { "job": "JOB ID", "brief": "map@3", "tool": "TOOL", "facts": "FACTS", "model": "the model you are", "session": "a link to this session, if you have one" },
+  "analysis": { "job": "JOB ID", "brief": "map@4", "tool": "TOOL", "facts": "FACTS", "model": "the model you are", "session": "a link to this session, if you have one" },
   "elements": [
     { "id": "shop", "kind": "system", "name": "Online Shop", "summary": "…", "paths": ["*", "docs/", ".github/"] },
     { "id": "shop.cart", "kind": "container", "parent": "shop", "name": "Cart service", "tech": ["C#", "gRPC"],

@@ -405,7 +405,13 @@
             "interface",
             "func",
             "method",
-            "module"
+            "module",
+            "proto-service",
+            "proto-rpc",
+            "tf-resource",
+            "tf-data",
+            "tf-module",
+            "workflow-job"
           ]
         },
         "line": {
