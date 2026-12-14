@@ -162,6 +162,8 @@
         // A call drawn straight between two declaration cards needs no words: the arrow says it all.
         if (it.codeLink && it.r.kind === 'call' && it.r.from === w.a && it.r.to === w.b) return '';
         if (it.codeLink && it.r.kind === 'rpc' && it.r.from === w.a && it.r.to === w.b) return 'gRPC';
+        // A deployment's settings drawn to the code reading them.
+        if (it.links?.every((l) => l.kind === 'config')) { const ns = [...new Set(it.links.flatMap((l) => l.labels))]; return 'sets ' + (ns.length <= 2 ? ns.join(', ') : ns.slice(0, 2).join(', ') + ' +' + (ns.length - 2)); }
         // An rpc drawn straight to the method handling it.
         if (it.links?.every((l) => l.kind === 'handles')) return it.links.length === 1 && it.links[0].from === w.a && it.links[0].to === w.b ? 'handled by' : 'handled by: ' + [...new Set(it.links.map((l) => l.labels[0].split('.').pop()))].join(', ');
         // A relation drawn between code cards names the calls behind it.
@@ -626,6 +628,11 @@
       const handledBy = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.from === e.id), handles = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.to === e.id);
       h += section('Handled by', handledBy.length ? `<ul class="rl">${handledBy.map((l) => item(l.to)).join('')}</ul>` : '');
       h += section('Handles', handles.length ? `<ul class="rl">${handles.map((l) => item(l.from)).join('')}</ul>` : '');
+      // Environment variables a deployment sets and the code reading them, both ways.
+      const sets = (D.codeLinks || []).filter((l) => l.kind === 'config' && l.from === e.id), setBy = (D.codeLinks || []).filter((l) => l.kind === 'config' && l.to === e.id);
+      const cfg = (l, id) => `<li><code>${esc(l.labels.join(', '))}</code><br>${elLink(id)} <span class="rk">${esc(declName(byId.get(id)?.decl))} in ${esc((byId.get(id)?.path || '').split('/').pop())}</span></li>`;
+      h += section('Sets, for the code reading it', sets.length ? `<ul class="rl">${sets.map((l) => cfg(l, l.to)).join('')}</ul>` : '');
+      h += section('Configured by', setBy.length ? `<ul class="rl">${setBy.map((l) => cfg(l, l.from)).join('')}</ul>` : '');
       // The class hierarchy: what this type builds on (linked when it is in the repository) and what builds on it.
       const ups = (D.codeLinks || []).filter((l) => isHier(l) && l.from === e.id && linkShown(l));
       const downs = (D.codeLinks || []).filter((l) => isHier(l) && l.to === e.id && linkShown(l));

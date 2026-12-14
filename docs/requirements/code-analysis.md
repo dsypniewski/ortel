@@ -33,6 +33,10 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   matching methods and paths, where `{variable}` takes one segment and a path the code adds to ("/product/" + id)
   takes one more. A relation over HTTP whose end holds a single route ends at it. JavaScript routes get cards by
   path only, without handlers.
+- **CA-34** *(done, user)* Configuration is wired: each environment variable a deployment's Kubernetes object (or
+  kustomize patch) sets is linked (`config`, labelled with the variable) to the declarations that read it in the
+  element that object deploys, as part of that deploys relation. Variables set in Helm templates are not followed,
+  since templates aren't parsed.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

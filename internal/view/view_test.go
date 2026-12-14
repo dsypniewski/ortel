@@ -141,6 +141,17 @@ func TestBuild(t *testing.T) {
 	if r := v4.Relations[0]; !reflect.DeepEqual(r.ToCode, []string{"s:src/frontend/main.go#/cart"}) {
 		t.Errorf("exposes over HTTP ends at the cited route: %v", r.ToCode)
 	}
+	// Configuration: a variable the deployed object sets goes to the code reading it in the element it deploys,
+	// as part of the deploys relation.
+	m5 := *m
+	m5.Elements = append(slices.Clone(m.Elements), model.Element{ID: "shop.k8s", Kind: model.InfraResource, Parent: "shop", Name: "Manifests", Summary: "K8s.", Paths: []string{"kubernetes/"}, Evidence: []model.Evidence{{Path: "README.md"}}})
+	m5.Relations = []model.Relation{{From: "shop.k8s", To: "shop.frontend", Kind: "deploys", Evidence: []model.Evidence{{Path: "kubernetes/frontend.yaml", Fact: "image:frontend"}}}}
+	v5 := view.Build(&m5, snap, view.Project{Name: "shop"}, "", nil, nil)
+	if r := v5.Relations[0]; !reflect.DeepEqual(r.FromCode, []string{"s:kubernetes/frontend.yaml#Deployment/frontend"}) || len(r.Links) != 1 {
+		t.Errorf("deploys relation: from %v, links %v", r.FromCode, r.Links)
+	} else if l := v5.CodeLinks[r.Links[0]]; l.Kind != "config" || l.To != "s:src/frontend/main.go#main" || !reflect.DeepEqual(l.Labels, []string{"CART_SERVICE_ADDR"}) {
+		t.Errorf("config link: %+v", l)
+	}
 	fe := el["shop.frontend"]
 	if fe.Files != 5 || fe.Langs["go"] == 0 || !strings.Contains(strings.Join(fe.Calls, ","), "CartService") || len(fe.Routes) == 0 || len(fe.Env) == 0 {
 		t.Errorf("frontend: %+v", fe)

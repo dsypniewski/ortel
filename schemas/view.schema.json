@@ -142,6 +142,7 @@
               "rpc",
               "handles",
               "http",
+              "config",
               "extends",
               "implements"
             ]

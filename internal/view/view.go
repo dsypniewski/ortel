@@ -5,6 +5,7 @@ package view
 
 import (
 	"cmp"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -89,7 +90,7 @@ type CodeSymbol struct {
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // call, rpc, handles, extends, implements (index); grpc, http, import (facts)
+	Kind   string   `json:"kind"` // call, rpc, handles, extends, implements (index); grpc, http, import, config (facts)
 	Labels []string `json:"labels"`
 	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
 	By     string   `json:"by"`            // index or facts
@@ -285,6 +286,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 	})
 	v.relationLinks(m, parent)
 	v.relationEnds(owners, parent, byPath)
+	v.configLinks(owners, byPath)
 	v.addTexts(desc, byPath)
 	return v
 }
@@ -411,6 +413,60 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 			}
 			sort.Strings(nodes)
 			*end.out = nodes
+		}
+	}
+}
+
+// configLinks joins each environment variable a deployment's object sets to the code reading it in the element
+// that object deploys (config links, labelled with the variable), and puts them on that deploys relation.
+func (v *View) configLinks(owners map[string]model.Owner, byPath map[string]*facts.File) {
+	byID := map[string]symRef{}
+	byFile := map[string][]symRef{}
+	for _, r := range v.symIDs {
+		byID[r.id] = r
+		byFile[fileOf(r.id)] = append(byFile[fileOf(r.id)], r)
+	}
+	paths := slices.Sorted(maps.Keys(byPath))
+	for i := range v.Relations {
+		r := &v.Relations[i]
+		if r.Kind != "deploys" {
+			continue
+		}
+		links := map[string]*CodeLink{}
+		for _, n := range r.FromCode {
+			obj, ok := byID[n]
+			if !ok || obj.sym.Kind != "k8s-object" && obj.sym.Kind != "k8s-patch" {
+				continue
+			}
+			fa := byPath[fileOf(n)].Facts
+			for _, ref := range fa.Refs {
+				name, _, _ := strings.Cut(ref.Value, "=")
+				if ref.Kind != "env-set" || !slices.ContainsFunc(ref.Lines, func(l int) bool { return l >= obj.sym.Line && l <= max(obj.sym.End, obj.sym.Line) }) {
+					continue
+				}
+				for _, p := range paths {
+					ra := byPath[p].Facts
+					if ra == nil || ra.Generated || facts.IsTestFile(p) || !v.within(owners[p].Element, r.To) {
+						continue
+					}
+					for _, l := range ra.RefLines("env-read", name) {
+						to := cmp.Or(enclosing(byFile[p], l), "f:"+p)
+						k := n + "\x00" + to
+						if links[k] == nil {
+							links[k] = &CodeLink{From: n, To: to, Kind: "config", By: "facts"}
+						}
+						if !slices.Contains(links[k].Labels, name) {
+							links[k].Labels = append(links[k].Labels, name)
+						}
+					}
+				}
+			}
+		}
+		for _, k := range slices.Sorted(maps.Keys(links)) {
+			l := links[k]
+			sort.Strings(l.Labels)
+			r.Links = append(r.Links, len(v.CodeLinks))
+			v.CodeLinks = append(v.CodeLinks, *l)
 		}
 	}
 }

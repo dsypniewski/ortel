@@ -72,6 +72,9 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
   the rpcs it handles.
 - **UI-53** *(done, user)* HTTP routes are cards in the interface that serves them, named by method and path and
   the file they are registered in; calls to them and their handlers are drawn like gRPC ones.
+- **UI-54** *(done, user)* With deployments shown, a deployment's arrow goes from its object to the code reading
+  the variables it sets ("sets PORT, REDIS_ADDR"); the object's page lists what it sets for which code, and a
+  declaration's page what configures it.
 - **UI-27** *(done)* Clicking an arrow lists what it stands for.
 
 ## Highlighting
