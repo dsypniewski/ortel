@@ -606,8 +606,8 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   index's rpc links found it; for any other cited fact the facts place on lines (gRPC clients, environment
   variables read, HTTP routes), the declarations holding those lines; the declarations that use a library the
   evidence cites as imported (`import:X` facts, matched against the libraries the indexes record each declaration
-  using); or else the cited file. An end the evidence cites nothing in (the API a service exposes) gets the
-  definition of the gRPC service a cited server or client names, when its `.proto` file is inside that end.
+  using); or else the cited file. An end the evidence cites nothing in (the API a service exposes) gets the gRPC
+  service card a cited server or client names, when that card is inside that end.
   Lines outside every declaration land on the file's top-level code (below). Code
   links no relation stands for are drawn on their own at every level; between two containers they show what the
   map is missing. A facts gRPC link is left out when the index already follows that file's calls to the same
@@ -621,8 +621,8 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   unchanged one never is, and the viewer leaves out texts written for another version of a file. The panel shows
   them on every page and in the lists of what is inside, and each card's tooltip is its description.
 - The viewer (`viewer/`) draws the map on a canvas you pan and zoom. Cards open in place (the + or − before a card's name), and below the map's own
-  levels each card opens into its code, with no folder boxes: its source files (program code, API definitions and
-  infrastructure definitions) sit straight inside it, each named by its path below the element's folder, and open
+  levels each card opens into its code, with no folder boxes: its source files (program code and
+  infrastructure definitions) sit straight inside it, and the gRPC services it exposes (below), each named by its path below the element's folder, and open
   into the declarations they hold (types, classes, functions, methods, with their lines; methods sit inside their
   type). Every other file (build files, docs, assets, templates) goes in one flat "Other files" section, and
   generated code and test code (test files and folders by each language's conventions, `facts.IsTestFile`, with
@@ -651,6 +651,12 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   point at them and they would crowd the cards. rpc links still join the client's method to the server's method;
   they don't pass through the rpc cards. Kubernetes objects, kustomize patches, skaffold artifacts and Dockerfile
   stages are next (CA-27).
+- **Decision (2026-12-14): a gRPC service lives where it is exposed, not in its file.** API definitions are shared
+  (one `protos/demo.proto` for the whole system, plus copies in several services), so nesting services in the file
+  put every service in every copy. A service now sits in the element an `exposes` relation citing `grpc-serves:X`
+  names (`view.grpcHomes`), from one definition: the `.proto` owned by that element or its nearest ancestor. Its
+  card keeps the id, path, lines and description of that definition and names the file ("Defined in"); `.proto`
+  files are other files. Services nothing exposes get no card.
 - **Decision (2026-12-14): code that runs when a file loads is a declaration.** In Python and JavaScript, the
   statements outside every function and class (after the imports) are one declaration of kind `module` named
   "(top level)", and Python's `if __name__ == "__main__":` block another named "__main__", with the entry icon. A

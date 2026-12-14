@@ -48,7 +48,8 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
 - **UI-50** *(done)* Each file's code that runs when it loads has its own card, named "(top level)" (kind
   "top-level code"), next to its functions and classes.
 - **UI-51** *(done)* The blocks of API definitions and infrastructure files have cards named by what they are:
-  "gRPC service" (holding its "rpc" cards), "Terraform resource", "Terraform data source", "Terraform module" and
+  "gRPC service" (holding its "rpc" cards, inside the element that exposes it, naming the `.proto` file it comes
+  from), "Terraform resource", "Terraform data source", "Terraform module" and
   "CI job".
 
 ## Arrows

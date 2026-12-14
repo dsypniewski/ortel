@@ -8,6 +8,7 @@ import (
 
 	"github.com/dsypniewski/ortel/internal/facts"
 	"github.com/dsypniewski/ortel/internal/index"
+	"github.com/dsypniewski/ortel/internal/model"
 )
 
 // The declaration level: each file's types, classes, functions and methods as code nodes (methods inside the type
@@ -21,6 +22,19 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 	for _, d := range facts.Decls(fa) {
 		s := d.Symbol
 		c := Code{ID: "s:" + file + "#" + d.Key, Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End, Test: test, Role: Role(s, fa, test)}
+		if s.Kind == "proto-service" || s.Kind == "proto-rpc" {
+			// A gRPC service is shown in the element that exposes it, from one copy of its definition; its
+			// rpcs sit inside it. Other services and copies stay in the file's list of what it declares.
+			svc, _, _ := strings.Cut(s.Name, ".")
+			home := v.homes[file+"#"+svc]
+			if home == "" {
+				continue
+			}
+			c.Element = home
+			if s.Kind == "proto-service" {
+				c.Parent = home
+			}
+		}
 		switch s.Kind {
 		case "method", "proto-rpc": // inside their type or service
 			if t, m, ok := strings.Cut(s.Name, "."); ok && types[t] != "" {
@@ -229,4 +243,51 @@ func enclosing(syms []symRef, line int) string {
 // fileOf is the file a declaration node is in.
 func fileOf(id string) string {
 	return strings.SplitN(strings.TrimPrefix(id, "s:"), "#", 2)[0]
+}
+
+// grpcHomes places each gRPC service the map says an element exposes (an exposes relation whose evidence cites
+// grpc-serves:X) in that element, from one definition of it: the .proto file owned by the element or its nearest
+// ancestor, the first by path when several are. It returns "<proto path>#<service>" -> element.
+func grpcHomes(m *model.Map, parent func(string) string, owners map[string]model.Owner, byPath map[string]*facts.File) map[string]string {
+	defs := map[string][]string{} // service -> the .proto files that declare it, by path
+	for p, f := range byPath {
+		if f.Facts == nil || f.Facts.Lang != "proto" {
+			continue
+		}
+		for _, s := range f.Facts.Symbols {
+			if s.Kind == "proto-service" && s.Line > 0 {
+				defs[s.Name] = append(defs[s.Name], p)
+			}
+		}
+	}
+	homes := map[string]string{}
+	for _, r := range m.Relations {
+		if r.Kind != "exposes" {
+			continue
+		}
+		for _, ev := range r.Evidence {
+			svc, ok := strings.CutPrefix(ev.Fact, "grpc-serves:")
+			if !ok || len(defs[svc]) == 0 {
+				continue
+			}
+			files := slices.Sorted(slices.Values(defs[svc]))
+			best, bestDepth := files[0], -1
+			for _, p := range files {
+				depth := 0
+				for el := r.To; el != ""; el = parent(el) {
+					if owners[p].Element == el {
+						if bestDepth < 0 || depth < bestDepth {
+							best, bestDepth = p, depth
+						}
+						break
+					}
+					depth++
+				}
+			}
+			if k := best + "#" + svc; homes[k] == "" || r.To < homes[k] {
+				homes[k] = r.To
+			}
+		}
+	}
+	return homes
 }

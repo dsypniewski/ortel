@@ -178,7 +178,9 @@
     // ---- Cards ---------------------------------------------------------------------------------------------------
     function symbolCard(e, group) {
       const cs = visKids(e.id);
-      const lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
+      let lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
+      // A gRPC service sits in the element that exposes it, not in its .proto file: name the file it comes from.
+      if (e.decl === 'proto-service') lines = e.path.split('/').pop() + ' ' + lines;
       let h = `<div class="head">${fold(e, cs, group)}<div class="hb"><div class="hd"><span class="kd">${esc(declName(e.decl))}</span><span class="tech">${esc(lines)}</span>`;
       h += `</div><div class="nm"><span class="nt">${roleIcon(e.role)}${esc(e.name)}</span></div></div></div>`;
       if (!group) {
@@ -609,7 +611,7 @@
       const crumbs = ancestors(e.id).reverse().map(elLink).join(' <span>›</span> ');
       const lines = e.end && e.end !== e.line ? `${e.line}-${e.end}` : String(e.line || '');
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(name(e.id))}</h1><p>${kindChip(e)}<span class="chip">${esc(declName(e.decl))}</span>${e.role ? `<span class="chip">${roleIcon(e.role)}${esc(ROLES[e.role][0])}</span>` : ''}</p>`;
-      h += `<p>${fileLink(e.path, lines)}</p>`;
+      h += `<p>${e.decl?.startsWith('proto-') ? 'Defined in ' : ''}${fileLink(e.path, lines)}</p>`;
       if (e.text) h += `<p class="desc">${esc(e.text)}</p>`;
       const isCall = (l) => l.kind === 'call' || l.kind === 'rpc';
       const outs = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.to === e.id);

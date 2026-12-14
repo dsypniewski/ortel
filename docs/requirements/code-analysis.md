@@ -57,8 +57,8 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   4. the declarations that use a library the evidence cites as imported (`import:X` facts, matched against the
      libraries the indexes record each declaration using);
   5. otherwise the cited file;
-  6. an end the evidence cites nothing in (such as the API a service `exposes`) gets the definition of the gRPC
-     service a cited server or client names, when that `.proto` file sits inside the end.
+  6. an end the evidence cites nothing in (such as the API a service `exposes`) gets the gRPC service card a cited
+     server or client names, when that card is inside the end (see CA-31).
 - **CA-16** *(done, user)* Code that runs when a file loads (outside every function and class) is a declaration
   of its own, so relations anchor there instead of at the file: "(top level)" in Python and JavaScript, and
   "__main__" for Python's `if __name__ == "__main__":` block. Library uses there are kept on it.
@@ -88,8 +88,13 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-27** *(partly done)* The blocks of files that aren't code are declarations with their lines: gRPC services
   and their rpcs (an rpc sits inside its service), Terraform resources, data sources and modules, and the jobs of
   GitHub workflows. Kubernetes objects, kustomize patches, skaffold artifacts and Dockerfile stages are still not,
-  so relations that cite them stop at the file. The interface end of `exposes` reaches the gRPC service only when
-  the interface element owns its `.proto` file.
+  so relations that cite them stop at the file.
+- **CA-31** *(done, user)* A gRPC service is shown in the element the map says exposes it (an `exposes` relation
+  citing `grpc-serves:X`), with its rpcs inside, not nested in a `.proto` file; the file it comes from is
+  information on the card ("Defined in"). When several `.proto` files define it (shared definitions and their
+  copies), the one owned by that element or its nearest ancestor is used, the first by path on a tie. A service
+  nothing exposes (such as the standard health check every service serves) gets no card and stays in its file's
+  list of declarations. `.proto` files themselves are other files.
 - **CA-30** *(done)* A GitHub workflow that uses `${{ … }}` expressions is read as a workflow, not mistaken for a
   Helm template.
 - **CA-29** *(open)* An import that sits between two top-level statements counts as a use by the file's top-level

@@ -37,6 +37,7 @@ type View struct {
 
 	symIDs  []symRef            // declaration nodes in the order they were added, for indexLinks
 	serving map[string][]string // gRPC service -> the declarations serving it
+	homes   map[string]string   // "<proto path>#<service>" -> the element that exposes it, for the copy shown there
 	libs    map[string][]string // declaration node -> every name of the libraries it uses (index.Use.Names)
 }
 
@@ -44,12 +45,12 @@ type View struct {
 // chains with nothing else in them are folded into one node ("src/main/java/"). An element that also has map
 // children gets one "Code" folder holding its own files, so the map level stays uncluttered.
 type Code struct {
-	ID      string       `json:"id"`     // "c:<element>" (its code folder), "d:<element>:<dir>/", "f:<path>" or "s:<path>#<name>"
+	ID      string       `json:"id"`     // "o:<element>" (its other files), "f:<path>" or "s:<path>#<name>"
 	Parent  string       `json:"parent"` // an element id or another code id
 	Element string       `json:"element"`
 	Kind    string       `json:"kind"` // folder, file, symbol
 	Name    string       `json:"name"`
-	Path    string       `json:"path"`            // the folder (with a trailing slash) or file
+	Path    string       `json:"path"`            // the folder (with a trailing slash) or file; a gRPC service's .proto
 	Files   int          `json:"files,omitempty"` // files below a folder
 	Lang    string       `json:"lang,omitempty"`
 	Gen     bool         `json:"generated,omitempty"`
@@ -258,6 +259,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 		v.Relations = append(v.Relations, Relation{Relation: r})
 	}
 
+	v.homes = grpcHomes(m, parent, owners, byPath)
 	inDir := v.buildCode(m, paths, owners, byPath)
 	if calls != nil {
 		v.CodeLinks = v.indexLinks(calls)
@@ -358,6 +360,8 @@ func (v *View) relationEnds(owners map[string]model.Owner, parent func(string) s
 			}
 			var nodes []string
 			for _, f := range files {
+				// A file's declarations can be shown elsewhere (a gRPC service, in the element exposing it).
+				found[f] = slices.DeleteFunc(found[f], func(n string) bool { return !within(elOf[n], end.el) })
 				if len(found[f]) == 0 {
 					nodes = append(nodes, "f:"+f)
 				}
@@ -645,11 +649,12 @@ func displayDir(p string) string {
 // maxSymbols caps the declarations listed per file.
 const maxSymbols = 60
 
-// sourceLangs are the file types that make up what an element is: program source, API definitions and the
-// files that define infrastructure. Their files sit straight inside the element; every other file (build files,
+// sourceLangs are the file types that make up what an element is: program source and the files that define
+// infrastructure. API definitions (.proto) are not among them: their services are shown in the element that
+// exposes them (grpcHomes), and the files themselves are other files. Their files sit straight inside the element; every other file (build files,
 // docs, assets, templates) goes in the element's "Other files" section.
 var sourceLangs = map[string]bool{
-	"go": true, "javascript": true, "typescript": true, "python": true, "java": true, "csharp": true, "proto": true,
+	"go": true, "javascript": true, "typescript": true, "python": true, "java": true, "csharp": true,
 	"kubernetes": true, "kustomize": true, "yaml-template": true, "helm-chart": true, "terraform": true,
 	"github-workflow": true, "skaffold": true,
 }
