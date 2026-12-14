@@ -28,23 +28,28 @@ type View struct {
 	Derived   []Derived        `json:"derived"`
 	Files     []File           `json:"files"`
 	Code      []Code           `json:"code"`      // the code level: folders and files inside each element
-	CodeLinks []CodeLink       `json:"codeLinks"` // imports and gRPC calls between code nodes
+	CodeLinks []CodeLink       `json:"codeLinks"` // imports and gRPC calls between files, calls between declarations
+
+	symIDs []symRef // declaration nodes in the order they were added, for callLinks
 }
 
 // Code is a folder or file inside an element: the level below the map, worked out from the files it owns. Folder
 // chains with nothing else in them are folded into one node ("src/main/java/"). An element that also has map
 // children gets one "Code" folder holding its own files, so the map level stays uncluttered.
 type Code struct {
-	ID      string       `json:"id"`     // "c:<element>" (its code folder), "d:<element>:<dir>/" or "f:<path>"
+	ID      string       `json:"id"`     // "c:<element>" (its code folder), "d:<element>:<dir>/", "f:<path>" or "s:<path>#<name>"
 	Parent  string       `json:"parent"` // an element id or another code id
 	Element string       `json:"element"`
-	Kind    string       `json:"kind"` // folder, file
+	Kind    string       `json:"kind"` // folder, file, symbol
 	Name    string       `json:"name"`
 	Path    string       `json:"path"`            // the folder (with a trailing slash) or file
 	Files   int          `json:"files,omitempty"` // files below a folder
 	Lang    string       `json:"lang,omitempty"`
 	Gen     bool         `json:"generated,omitempty"`
 	Symbols []CodeSymbol `json:"symbols,omitempty"` // what a file declares, in line order
+	Decl    string       `json:"decl,omitempty"`    // a symbol's kind: type, class, interface, func, method
+	Line    int          `json:"line,omitempty"`    // a symbol's first and last line
+	End     int          `json:"end,omitempty"`
 }
 
 // CodeSymbol is something a file declares: a type, class, function or method, or a contract, resource or object.
@@ -54,11 +59,12 @@ type CodeSymbol struct {
 	Line int    `json:"line,omitempty"`
 }
 
-// CodeLink is an import or gRPC call from a file to a file or folder.
+// CodeLink is an import or gRPC call from a file to a file or folder, or a call or use from one declaration to
+// another.
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // grpc, import
+	Kind   string   `json:"kind"` // grpc, import, call
 	Labels []string `json:"labels"`
 }
 
@@ -217,6 +223,10 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string) 
 
 	dirNode := v.buildCode(m, paths, owners, byPath)
 	v.Derived, v.CodeLinks = derive(snap, owners, byPath, dirNode)
+	v.CodeLinks = append(v.CodeLinks, v.callLinks(snap, byPath)...)
+	slices.SortFunc(v.CodeLinks, func(a, b CodeLink) int {
+		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
+	})
 	return v
 }
 
@@ -318,6 +328,7 @@ func (v *View) addDir(el, parent, dir string, files []string, byPath map[string]
 			}
 		}
 		v.Code = append(v.Code, c)
+		v.addSymbols(el, f, byPath[f].Facts)
 	}
 }
 

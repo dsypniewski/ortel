@@ -193,6 +193,23 @@ func TestCodeLevel(t *testing.T) {
 	if !found {
 		t.Errorf("no code link main.go -> CartService.cs: %+v", v.CodeLinks)
 	}
+
+	// Declarations are nodes under their file, and calls between them are links.
+	if c, ok := code["s:src/frontend/main.go#mustMapEnv"]; !ok || c.Kind != "symbol" || c.Parent != "f:src/frontend/main.go" || c.Decl != "func" || c.Line != 19 {
+		t.Errorf("mustMapEnv declaration: %+v", c)
+	}
+	found = false
+	for _, l := range v.CodeLinks {
+		if l.Kind == "call" && l.From == "s:src/frontend/main.go#main" && l.To == "s:src/frontend/main.go#mustMapEnv" {
+			found = true
+		}
+		if l.Kind == "call" && l.From == l.To {
+			t.Errorf("self call link: %+v", l)
+		}
+	}
+	if !found {
+		t.Errorf("no call link main -> mustMapEnv: %+v", v.CodeLinks)
+	}
 }
 
 func hasSymbol(syms []view.CodeSymbol, kind, name string) bool {

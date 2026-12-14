@@ -37,6 +37,9 @@ type Symbol struct {
 	Name   string `json:"name"`
 	Detail string `json:"detail,omitempty"`
 	Line   int    `json:"line,omitempty"` // where it is declared, for code declarations
+	End    int    `json:"end,omitempty"`  // its last line, for code declarations
+	// Calls are the names a code declaration calls or uses, as written (see decls.go for the forms).
+	Calls []string `json:"calls,omitempty"`
 }
 
 // Ref is something a file points at.
@@ -127,7 +130,9 @@ func (f *Facts) normalize() {
 		}
 		return a.Line - b.Line
 	})
-	f.Symbols = slices.Compact(f.Symbols)
+	f.Symbols = slices.CompactFunc(f.Symbols, func(a, b Symbol) bool {
+		return a.Kind == b.Kind && a.Name == b.Name && a.Detail == b.Detail && a.Line == b.Line
+	})
 	slices.SortFunc(f.Refs, func(a, b Ref) int { return strings.Compare(a.Kind+"\x00"+a.Value, b.Kind+"\x00"+b.Value) })
 	f.Refs = slices.Compact(f.Refs)
 }

@@ -588,8 +588,9 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   service; Go imports resolved through go.mod, relative JS imports and Python imports resolved to files). It is the
   first form of the query layer of section 7; it is built on demand and never stored.
 - The viewer (`viewer/`) draws the map on a canvas you pan and zoom. Cards open in place, and below the map's own
-  levels each card opens into its code: folders (chains folded), then files listing what they declare (types,
-  classes, functions, methods, with lines), with import and gRPC arrows between files. The layout is the Eclipse
+  levels each card opens into its code: folders (chains folded), then files, then the declarations in each file
+  (types, classes, functions, methods, with their lines; methods sit inside their type), with import and gRPC
+  arrows between files and call arrows between declarations. The layout is the Eclipse
   Layout Kernel (elkjs, vendored in `viewer/vendor/`): layered along the arrows, nested boxes laid out with their
   contents, arrows routed at right angles with labels ("calls · gRPC", "writes · SQL"). An arrow to something inside
   a closed card ends at that card and names its real target ("calls · gRPC → Cart store"); arrows that share both
@@ -599,8 +600,13 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   the web host, children, facts, derived arrows, owned patterns and files; a file's page lists its declarations,
   each linked to its line. Clicking an arrow lists what it stands for. Search covers element names, ids, summaries
   and file paths.
-- The code extractors (go@3, js@2, ts@2, python@2, java@2, csharp@2) record declarations with their line, so the
-  file level needs no second pass.
+- The code extractors (go@4, js@3, ts@3, python@3, java@3, csharp@3) record each declaration with its first and
+  last line and the names it calls, in a small encoding: `F` a plain call, `T.M` a method of a known type, `.M` a
+  method on an unknown receiver, `@pkg.F` a member of an imported package or module. `internal/view` resolves
+  these names to declarations in the same repository, nearest first (same type, file, Go package, then element for
+  languages without packages), and draws a call only when exactly one declaration matches; calls into libraries are
+  left out. It is a name-based guess, not a type checker: good enough to read the code's shape, and wrong now and
+  then where names repeat.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
 - **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React, plus one vendored
