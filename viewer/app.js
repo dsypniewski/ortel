@@ -779,8 +779,10 @@
     });
     const dirLabel = () => { $('#b-dir').textContent = dir === 'RIGHT' ? 'Left to right' : 'Top to bottom'; };
     $('#b-dir').addEventListener('click', async () => { dir = dir === 'RIGHT' ? 'DOWN' : 'RIGHT'; store.set('dir', dir); dirLabel(); await layout(); fit(); });
-    // Open all opens every card with something inside, down to files and the types that hold methods.
-    $('#b-all').addEventListener('click', async () => { open = new Set([...byId.keys()].filter((id) => children(id).length)); await layout(); fit(); });
+    // Open all opens every card with something inside, down to files and the types that hold methods, except the
+    // "Other files" sections (build files, docs, assets) and what is in them.
+    const inOther = (id) => id.startsWith('o:') || ancestors(id).some((x) => x.startsWith('o:'));
+    $('#b-all').addEventListener('click', async () => { open = new Set([...byId.keys()].filter((id) => children(id).length && !inOther(id))); await layout(); fit(); });
     $('#b-none').addEventListener('click', async () => { open = new Set(); await layout(); fit(); });
     document.addEventListener('keydown', (ev) => {
       if (ev.target.closest('input')) return;
