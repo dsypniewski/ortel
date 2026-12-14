@@ -39,7 +39,7 @@ type Super struct {
 // Use is a declaration's use of code from outside the repository: a library, a framework, the standard library.
 type Use struct {
 	At    Loc      // the declaration (a function or method, or a type for uses outside any of them)
-	Lib   string   // the library as people name it: the import path (Go, Python) or package (npm, NuGet, Maven)
+	Lib   string   // the library as people name it: the import path (Go) or package (npm, NuGet, Maven, pip)
 	Names []string // every name the index gives it (package, namespace), for matching what an import says
 }
 
@@ -431,14 +431,11 @@ func library(sym string) *Use {
 	if s.Package.Manager == "gomod" {
 		space = strings.Join(ns, "/") // one descriptor holding the import path
 	}
-	switch s.Package.Manager {
-	case "gomod", "python", "pip":
+	// Go names a library by import path, and Python's standard library by module (scip-python files it all
+	// under one python-stdlib package); everything else by its npm, NuGet, Maven or pip package.
+	u.Lib = s.Package.Name
+	if (s.Package.Manager == "gomod" || s.Package.Name == "python-stdlib") && space != "" {
 		u.Lib = space
-	default:
-		u.Lib = s.Package.Name
-	}
-	if u.Lib == "" {
-		u.Lib = s.Package.Name
 	}
 	add(u.Lib)
 	add(s.Package.Name)

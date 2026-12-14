@@ -638,28 +638,28 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   units of a repository (Go modules, npm packages, Python projects, .NET solutions and projects, Gradle and Maven
   builds), checks the commit out under `.cache/checkouts/`, and runs each language's SCIP indexer (scip-go,
   scip-typescript, scip-python, scip-dotnet, scip-java), which use the language's own compiler or type checker. The
-  indexes and a manifest (`index.json`, schemas/index.schema.json) go under `.cache/index/<project>/<repo>/<tree>/`.
-  A language whose indexer or runtime isn't installed is skipped with a warning that links its setup in
+  indexes and a manifest (`index.json`, schemas/index.schema.json) go under `.cache/index/<project>/<repo>/<tree>/`. A
+  language whose indexer or runtime isn't installed is skipped with a warning that links its setup in
   docs/indexing.md; the viewer says which files lack calls and why. Indexing downloads the code's dependencies, the
   one exception to the CLI working offline; it is a separate command so `facts`, `map` and the viewer stay offline.
   When the site is built, the indexes are read (Go bindings `github.com/scip-code/scip/bindings/go/scip`): each
   reference inside a function's body becomes a `call` link to the declaration it resolves to (body ranges come from
-  the index, or from the facts' spans for indexers that give none, such as scip-dotnet); a call to an interface
-  method also links to each implementation the index records, marked `via: interface`. gRPC client calls are
-  followed across services (`rpc` links): the client side is a method of a generated stub type (XClient, XStub,
-  XBlockingStub, XFutureStub), the server side a method that implements the generated base's method, or a method of
-  a type that names the generated base inside its declaration (Go embeds UnimplementedXServer, Java extends
-  XImplBase) with the rpc's name, which is how those languages bind it. Only services the .proto files declare
-  count. The class hierarchy comes from the same indexes: each type's implementation relationships become
-  `extends` or `implements` links when both types are drawn, and the type's `supers` list names every supertype,
-  including those in libraries and generated code. Services that load their protos at run time (Node's @grpc/proto-loader) can't be followed. Calls into
-  libraries and generated code are left out as links, but each declaration's uses of code from outside the
-  repository are kept by library (`index.Use`, the import path for Go and Python, the package for npm, NuGet and
-  Maven), listed on the declaration's page, and used to place relations to external systems and datastores on the
-  declarations that talk to them. So the indexers can resolve libraries, `ortel index` installs JavaScript
-  and TypeScript dependencies (`npm ci`, scripts off; Ortel writes a tsconfig.json for packages without one) and
-  Python dependencies (a virtual environment per project under `.cache/envs/`, which scip-python runs in); each
-  unit's `deps` in the manifest says whether that worked. Code that runs at module level (outside any function)
+  the index, or from the facts' spans for indexers that give none, such as scip-dotnet); a call to an interface method
+  also links to each implementation the index records, marked `via: interface`. gRPC client calls are followed across
+  services (`rpc` links): the client side is a method of a generated stub type (XClient, XStub, XBlockingStub,
+  XFutureStub), the server side a method that implements the generated base's method, or a method of a type that names
+  the generated base inside its declaration (Go embeds UnimplementedXServer, Java extends XImplBase) with the rpc's
+  name, which is how those languages bind it. Only services the .proto files declare count. The class hierarchy comes
+  from the same indexes: each type's implementation relationships become `extends` or `implements` links when both
+  types are drawn, and the type's `supers` list names every supertype, including those in libraries and generated
+  code. Services that load their protos at run time (Node's @grpc/proto-loader) can't be followed. Calls into
+  libraries and generated code are left out as links, but each declaration's uses of code from outside the repository
+  are kept by library (`index.Use`, the import path for Go, the package for npm, NuGet, Maven and pip, or the module
+  for Python's standard library), listed on the declaration's page, and used to place relations to external systems
+  and datastores on the declarations that talk to them. So the indexers can resolve libraries, `ortel index` installs
+  JavaScript and TypeScript dependencies (`npm ci`, scripts off; Ortel writes a tsconfig.json for packages without
+  one) and Python dependencies (a virtual environment per project under `.cache/envs/`, which scip-python runs in);
+  each unit's `deps` in the manifest says whether that worked. Code that runs at module level (outside any function)
   still places a relation only at its file.
 - `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
   from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
