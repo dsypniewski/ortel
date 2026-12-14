@@ -34,6 +34,8 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 			c.Element = home
 			if s.Kind == "proto-service" {
 				c.Parent = home
+			} else {
+				c.RPC = v.msgs.rpc(file, fa.Package, s.Detail)
 			}
 		}
 		switch s.Kind {
@@ -411,4 +413,62 @@ func routeMatches(route, call string) bool {
 		}
 	}
 	return true
+}
+
+// protoMessages holds the fields of the messages .proto files define, by "<file>#<name>" and by
+// "<package>.<name>" (the first file by path, when several define one).
+type protoMessages map[string][]string
+
+func messagesOf(byPath map[string]*facts.File) protoMessages {
+	pm := protoMessages{}
+	for _, p := range slices.Sorted(maps.Keys(byPath)) {
+		fa := byPath[p].Facts
+		if fa == nil || fa.Lang != "proto" {
+			continue
+		}
+		for _, s := range fa.Symbols {
+			if s.Kind != "proto-message" {
+				continue
+			}
+			fields := []string{}
+			if s.Detail != "" {
+				fields = strings.Split(s.Detail, "; ")
+			}
+			pm[p+"#"+s.Name] = fields
+			full := s.Name
+			if fa.Package != "" {
+				full = fa.Package + "." + s.Name
+			}
+			if _, ok := pm[full]; !ok {
+				pm[full] = fields
+			}
+		}
+	}
+	return pm
+}
+
+// rpc reads an rpc's "<request> -> <response>" (each maybe "stream X") and finds each message: in the same file,
+// then in its package, then by its full name.
+func (pm protoMessages) rpc(file, pkg, detail string) *RPC {
+	req, resp, ok := strings.Cut(detail, " -> ")
+	if !ok {
+		return nil
+	}
+	msg := func(t string) Message {
+		t, stream := strings.CutPrefix(t, "stream ")
+		m := Message{Type: t, Stream: stream, Fields: []string{}}
+		name := strings.TrimPrefix(t, ".")
+		keys := []string{file + "#" + name, file + "#" + strings.TrimPrefix(name, pkg+"."), name}
+		if pkg != "" {
+			keys = append(keys, pkg+"."+name)
+		}
+		for _, k := range keys {
+			if f, ok := pm[k]; ok {
+				m.Fields, m.Found = f, true
+				break
+			}
+		}
+		return m
+	}
+	return &RPC{Request: msg(req), Response: msg(resp)}
 }

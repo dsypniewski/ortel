@@ -186,7 +186,11 @@
       let lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
       // A gRPC service sits in the element that exposes it, not in its .proto file: name the file it comes from.
       if (e.decl === 'proto-service' || e.decl === 'http-route') lines = e.path.split('/').pop() + ' ' + lines;
-      let h = `<div class="head">${fold(e, cs, group)}<div class="hb"><div class="hd"><span class="kd">${esc(declName(e.decl))}</span><span class="tech">${esc(lines)}</span>`;
+      // An rpc shows what it takes and returns, and whether either is a stream.
+      const short = (m) => (m.stream ? 'stream ' : '') + m.type.split('.').pop();
+      if (e.rpc) lines = short(e.rpc.request) + ' → ' + short(e.rpc.response);
+      const kd = e.rpc && (e.rpc.request.stream || e.rpc.response.stream) ? 'streaming rpc' : declName(e.decl);
+      let h = `<div class="head">${fold(e, cs, group)}<div class="hb"><div class="hd"><span class="kd">${esc(kd)}</span><span class="tech">${esc(lines)}</span>`;
       h += `</div><div class="nm"><span class="nt">${roleIcon(e.role)}${esc(e.name)}</span></div></div></div>`;
       if (!group) {
         const ft = [];
@@ -618,6 +622,9 @@
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(name(e.id))}</h1><p>${kindChip(e)}<span class="chip">${esc(declName(e.decl))}</span>${e.role ? `<span class="chip">${roleIcon(e.role)}${esc(ROLES[e.role][0])}</span>` : ''}</p>`;
       h += `<p>${e.decl?.startsWith('proto-') ? 'Defined in ' : e.decl === 'http-route' ? 'Registered in ' : ''}${fileLink(e.path, lines)}</p>`;
       if (e.text) h += `<p class="desc">${esc(e.text)}</p>`;
+      // An rpc's request and response messages, with their fields.
+      const msg = (m) => `<p><code>${esc(m.type)}</code>${m.stream ? ' <span class="chip">stream</span>' : ''}</p>` + (!m.found ? '<p class="rk">Its definition isn\'t in this repository.</p>' : m.fields.length ? `<ul class="rl">${m.fields.map((f) => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : '<p class="rk">No fields.</p>');
+      if (e.rpc) h += section('Takes', msg(e.rpc.request)) + section('Returns', msg(e.rpc.response));
       const isCall = (l) => l.kind === 'call' || l.kind === 'rpc' || l.kind === 'http';
       const outs = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.to === e.id);
       const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : l?.kind === 'http' ? ' · over HTTP' : '') + (l?.via ? ' · through an interface' : '') + (l && isHier(l) ? ' · ' + l.kind : '');

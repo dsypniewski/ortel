@@ -107,6 +107,15 @@ func TestBuild(t *testing.T) {
 	if c := code["s:protos/shop.proto#CartService.AddItem"]; c.Parent != "s:protos/shop.proto#CartService" || c.Name != "AddItem" || c.Decl != "proto-rpc" || c.Element != "shop.cart.api" {
 		t.Errorf("rpc card: %+v", c)
 	}
+	if r := code["s:protos/shop.proto#CartService.GetCart"].RPC; r == nil || !reflect.DeepEqual(*r, view.RPC{
+		Request:  view.Message{Type: "GetCartRequest", Fields: []string{"string user_id = 1"}, Found: true},
+		Response: view.Message{Type: "Cart", Stream: true, Fields: []string{"repeated string items = 1"}, Found: true},
+	}) {
+		t.Errorf("an rpc's messages: %+v", r)
+	}
+	if r := code["s:protos/shop.proto#CartService.AddItem"].RPC; r == nil || r.Response.Type != "Empty" || !r.Response.Found {
+		t.Errorf("an rpc returning an empty message: %+v", r)
+	}
 	if !slices.ContainsFunc(v3.CodeLinks, func(l view.CodeLink) bool {
 		return l.Kind == "grpc" && l.From == "s:src/frontend/main.go#main" && l.To == "s:protos/shop.proto#CartService"
 	}) {

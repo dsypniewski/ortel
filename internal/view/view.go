@@ -41,6 +41,7 @@ type View struct {
 	homes   map[string]string   // "<proto path>#<service>" -> the element that exposes it, for the copy shown there
 	routes  []route             // HTTP route cards, in the elements exposing them
 	parent  func(string) string // an element's parent
+	msgs    protoMessages       // the messages .proto files define
 	libs    map[string][]string // declaration node -> every name of the libraries it uses (index.Use.Names)
 }
 
@@ -67,6 +68,22 @@ type Code struct {
 	Role    string       `json:"role,omitempty"`    // a declaration's special role (see Role)
 	Text    string       `json:"text,omitempty"`    // what a file or declaration does, written by an agent
 	Libs    []string     `json:"libs,omitempty"`    // libraries from outside the repository a declaration uses
+	RPC     *RPC         `json:"rpc,omitempty"`     // a gRPC rpc's request and response
+}
+
+// RPC is what a gRPC rpc takes and returns.
+type RPC struct {
+	Request  Message `json:"request"`
+	Response Message `json:"response"`
+}
+
+// Message is an rpc's request or response: the message type as the .proto names it, whether a stream of them
+// is sent, and its fields when the definition is found.
+type Message struct {
+	Type   string   `json:"type"`
+	Stream bool     `json:"stream,omitempty"`
+	Fields []string `json:"fields"` // "<type> <name> = <number>", in source order
+	Found  bool     `json:"found"`
 }
 
 // NoIndex says why a source file's calls aren't known.
@@ -264,6 +281,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 	}
 
 	v.homes = grpcHomes(m, parent, owners, byPath)
+	v.msgs = messagesOf(byPath)
 	inDir := v.buildCode(m, paths, owners, byPath)
 	v.addRoutes(m, parent, owners, byPath)
 	if calls != nil {

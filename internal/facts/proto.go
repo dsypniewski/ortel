@@ -1,18 +1,21 @@
 package facts
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
 
 var protoExtractor = &Extractor{
-	ID: "proto", Version: 2,
+	ID: "proto", Version: 3,
 	Match:   func(p string) bool { return ext(p) == ".proto" },
 	Extract: extractProto,
 }
 
 // extractProto reads a .proto file with a small tokenizer: package, imports, services with their rpcs, and
-// messages and enums (nested ones as Outer.Inner). Services and rpcs carry their lines, as declarations.
+// messages and enums (nested ones as Outer.Inner). Services and rpcs carry their lines, as declarations; a
+// message's Detail lists its fields ("repeated CartItem items = 2; string user_id = 1", in source order, fields of
+// a oneof included).
 func extractProto(src []byte) Facts {
 	f := Facts{Lang: "proto"}
 	toks, lns := protoTokens(string(src))
@@ -43,6 +46,28 @@ func extractProto(src []byte) Facts {
 		}
 		return strings.Join(parts, ".")
 	}
+	fields := map[string][]string{} // message -> its fields
+	var order []string
+	var stmt []string // the tokens of the statement being read
+	// msgOf is the message a field statement here belongs to, through any oneofs, or "".
+	msgOf := func() string {
+		for k := len(stack) - 1; k >= 0; k-- {
+			switch stack[k].kind {
+			case "oneof":
+				continue
+			case "message":
+				parts := []string{}
+				for _, b := range stack[:k+1] {
+					if b.kind == "message" {
+						parts = append(parts, b.name)
+					}
+				}
+				return strings.Join(parts, ".")
+			}
+			return ""
+		}
+		return ""
+	}
 	next := func(i int) string {
 		if i < len(toks) {
 			return toks[i]
@@ -70,13 +95,18 @@ func extractProto(src []byte) Facts {
 					full = outer + "." + name
 				}
 			}
-			if t == "service" {
+			switch t {
+			case "service":
 				f.symAt("proto-service", full, "", lns[i])
 				f.Symbols[len(f.Symbols)-1].End = closing(i + 2)
-			} else {
+			case "message":
+				fields[full] = nil
+				order = append(order, full)
+			default:
 				f.sym("proto-"+t, full, "")
 			}
 			stack = append(stack, block{t, name})
+			stmt = nil
 			i += 2
 		case t == "rpc" && len(stack) > 0 && stack[len(stack)-1].kind == "service":
 			// rpc Name ( [stream] Req ) returns ( [stream] Resp )
@@ -111,13 +141,31 @@ func extractProto(src []byte) Facts {
 			}
 			f.Symbols[len(f.Symbols)-1].End = end
 			i = j - 1
+		case t == "oneof" && next(i+2) == "{":
+			stack = append(stack, block{"oneof", next(i + 1)})
+			i += 2
+			stmt = nil
 		case t == "{":
 			stack = append(stack, block{})
+			stmt = nil
 		case t == "}":
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
+			stmt = nil
+		case t == ";":
+			if m := msgOf(); m != "" {
+				if fd := protoField(stmt); fd != "" {
+					fields[m] = append(fields[m], fd)
+				}
+			}
+			stmt = nil
+		default:
+			stmt = append(stmt, t)
 		}
+	}
+	for _, m := range order {
+		f.sym("proto-message", m, strings.Join(fields[m], "; "))
 	}
 	f.normalize()
 	return f
@@ -183,4 +231,27 @@ func protoTokens(s string) ([]string, []int) {
 
 func isIdent(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// protoField reads a field statement ("repeated CartItem items = 2", "map < string , int32 > counts = 3", with
+// options in brackets dropped) as "<type> <name> = <number>", or "" for anything else.
+func protoField(stmt []string) string {
+	eq := slices.Index(stmt, "=")
+	if eq < 2 || eq+1 >= len(stmt) {
+		return ""
+	}
+	switch stmt[0] {
+	case "option", "reserved", "extensions", "extend":
+		return ""
+	}
+	typ := ""
+	for _, t := range stmt[:eq-1] {
+		if typ != "" && isIdent(t[0]) && isIdent(typ[len(typ)-1]) {
+			typ += " "
+		} else if t == "," {
+			t = ", "
+		}
+		typ += t
+	}
+	return typ + " " + stmt[eq-1] + " = " + stmt[eq+1]
 }

@@ -37,6 +37,9 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   kustomize patch) sets is linked (`config`, labelled with the variable) to the declarations that read it in the
   element that object deploys, as part of that deploys relation. Variables set in Helm templates are not followed,
   since templates aren't parsed.
+- **CA-35** *(done, user)* A gRPC rpc carries its request and response: the message types as the .proto names them,
+  whether each is a stream, and the messages' fields (from the same file, then its package), read from the .proto
+  extractor's message facts.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

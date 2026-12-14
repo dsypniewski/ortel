@@ -103,7 +103,10 @@ func TestProto(t *testing.T) {
 	eq(t, "imports", f.Imports, []string{"google/protobuf/empty.proto"})
 	eq(t, "services", syms(f, "proto-service"), []string{"CartService"})
 	eq(t, "rpcs", syms(f, "proto-rpc"), []string{"CartService.AddItem AddItemRequest -> Empty", "CartService.GetCart GetCartRequest -> stream Cart"})
-	eq(t, "messages", syms(f, "proto-message"), []string{"AddItemRequest", "AddItemRequest.Item", "Cart", "Empty", "GetCartRequest"})
+	eq(t, "messages", syms(f, "proto-message"), []string{"AddItemRequest string user_id = 1; Item item = 2", "AddItemRequest.Item string id = 1", "Cart repeated string items = 1", "Empty", "GetCartRequest string user_id = 1"})
+	// Fields of a oneof belong to its message; map types, options and reserved numbers are read as written.
+	odd := extractProto([]byte("message M { map<string, int32> counts = 1 [deprecated = true]; reserved 2; oneof x { int32 a = 3; } option (o) = true; }"))
+	eq(t, "message fields", syms(odd, "proto-message"), []string{"M map<string, int32> counts = 1; int32 a = 3"})
 	eq(t, "enums", syms(f, "proto-enum"), []string{"Color"})
 }
 

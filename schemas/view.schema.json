@@ -471,7 +471,28 @@
         "libs": {
           "$ref": "#/$defs/strings",
           "description": "Libraries from outside the repository a declaration uses, as its index records them."
+        },
+        "rpc": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["request", "response"],
+          "description": "A gRPC rpc's request and response messages.",
+          "properties": {
+            "request": { "$ref": "#/$defs/message" },
+            "response": { "$ref": "#/$defs/message" }
+          }
         }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "fields", "found"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1, "description": "The message type as the .proto names it." },
+        "stream": { "type": "boolean", "description": "A stream of these messages is sent." },
+        "fields": { "$ref": "#/$defs/strings", "description": "Its fields, as \"<type> <name> = <number>\", in source order." },
+        "found": { "type": "boolean", "description": "The message's definition was found." }
       }
     },
     "relation": {

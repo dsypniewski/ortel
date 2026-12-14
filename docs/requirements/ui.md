@@ -75,6 +75,8 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
 - **UI-54** *(done, user)* With deployments shown, a deployment's arrow goes from its object to the code reading
   the variables it sets ("sets PORT, REDIS_ADDR"); the object's page lists what it sets for which code, and a
   declaration's page what configures it.
+- **UI-55** *(done, user)* An rpc card shows what it takes and returns ("GetCartRequest → Cart") and is labelled a
+  streaming rpc when either side streams; its page lists both messages' fields. Messages get no cards.
 - **UI-27** *(done)* Clicking an arrow lists what it stands for.
 
 ## Highlighting
