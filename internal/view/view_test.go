@@ -439,6 +439,12 @@ func TestIndexLinks(t *testing.T) {
 	if exp := v.Relations[len(v.Relations)-1]; !slices.Contains(exp.Links, handles) || slices.Contains(exp.Links, rpc) {
 		t.Errorf("exposes relation links: %v (rpc %d, handles %d)", exp.Links, rpc, handles)
 	}
+	// A request to the rpc goes to the method handling it.
+	for _, c := range v.Code {
+		if c.ID == card && (c.Trace == nil || !reflect.DeepEqual(*c.Trace, view.Trace{Links: []int{handles}, Relations: []int{}, Nodes: []string{card, "s:src/cart/src/Store.cs#RedisStore.GetCart"}})) {
+			t.Errorf("trace from the rpc: %+v", c.Trace)
+		}
+	}
 	var calls []view.CodeLink
 	for _, l := range v.CodeLinks {
 		if l.Kind == "call" {

@@ -79,6 +79,8 @@
     const systems = tops.filter((id) => byId.get(id).kind === 'system');
     let open = new Set(store.get('open:' + scope, systems));
     let sel = '', hover = '', edgeSel = -1;
+    // Following a request: the route or rpc it starts at, and the code links, relations and declarations on its way.
+    let trace = null;
     let dir = store.get('dir', 'RIGHT');
     const tDeploy = $('#t-deploy'), tInfra = $('#t-infra'), tGen = $('#t-gen'), tTest = $('#t-test');
     tDeploy.checked = store.get('deploy', false);
@@ -386,7 +388,14 @@
         hotN.add(focus);
         for (const i of wiresOf(focus)) { hotW.add(i); hotN.add(current[i].a); hotN.add(current[i].b); }
       }
-      const lit = focus;
+      if (trace) {
+        // The request's way lights up instead: its arrows, the cards they join and the cards of what it reaches.
+        hotW.clear(); hotN.clear();
+        const onWay = (it) => (it.codeLink && trace.links.has(it.r)) || it.links?.some((l) => trace.links.has(l)) || (!it.links && trace.rels.has(it.r));
+        current.forEach((w, i) => { if (w.items.some(onWay)) { hotW.add(i); hotN.add(w.a); hotN.add(w.b); } });
+        for (const n of trace.nodes) { const g = gate(n); if (g) hotN.add(g); }
+      }
+      const lit = trace ? trace.id : focus;
       const any = hotW.size > 0 || !!lit;
       for (const g of document.querySelectorAll('#wires g.w, #wires g.lbl')) {
         const i = Number(g.dataset.w);
@@ -434,6 +443,18 @@
       view.k = Math.max(0.15, k);
       view.x = (r.width - laid.width * view.k) / 2;
       view.y = Math.max(16, (r.height - laid.height * view.k) / 2);
+      apply();
+    }
+    // Fits the cards with these ids on screen, as far as the smallest zoom allows, centred.
+    function fitTo(ids) {
+      const bs = ids.map((id) => boxes.get(id)).filter(Boolean);
+      if (!bs.length) { fit(); return; }
+      const x0 = Math.min(...bs.map((b) => b.x)), y0 = Math.min(...bs.map((b) => b.y));
+      const x1 = Math.max(...bs.map((b) => b.x + b.w)), y1 = Math.max(...bs.map((b) => b.y + b.h));
+      const r = canvas.getBoundingClientRect();
+      view.k = Math.max(0.15, Math.min(1, (r.width - 64) / (x1 - x0), (r.height - 64) / (y1 - y0)));
+      view.x = r.width / 2 - (x0 + x1) / 2 * view.k;
+      view.y = r.height / 2 - (y0 + y1) / 2 * view.k;
       apply();
     }
     // First view: the whole map if it is readable that way, else its start at a readable size.
@@ -623,6 +644,13 @@
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(name(e.id))}</h1><p>${kindChip(e)}<span class="chip">${esc(declName(e.decl))}</span>${e.role ? `<span class="chip">${roleIcon(e.role)}${esc(ROLES[e.role][0])}</span>` : ''}</p>`;
       h += `<p>${e.decl?.startsWith('proto-') ? 'Defined in ' : e.decl === 'http-route' ? 'Registered in ' : ''}${fileLink(e.path, lines)}</p>`;
       if (e.text) h += `<p class="desc">${esc(e.text)}</p>`;
+      // Where a request to a route or rpc goes.
+      if (e.trace) {
+        const reach = [...new Set(e.trace.relations.map((i) => name(D.relations[i].to)))];
+        const n = e.trace.nodes.length - 1;
+        h += `<p>A request here reaches ${n} declaration${n === 1 ? '' : 's'}${reach.length ? ', then ' + esc(reach.join(', ')) : ''}.</p>`;
+        h += `<button type="button" class="more" data-follow="${esc(e.id)}">${trace?.id === e.id ? 'Stop following' : 'Follow a request from here'}</button>`;
+      }
       // An rpc's request and response messages, with their fields.
       const msg = (m) => `<p><code>${esc(m.type)}</code>${m.stream ? ' <span class="chip">stream</span>' : ''}</p>` + (!m.found ? '<p class="rk">Its definition isn\'t in this repository.</p>' : m.fields.length ? `<ul class="rl">${m.fields.map((f) => `<li><code>${esc(f)}</code></li>`).join('')}</ul>` : '<p class="rk">No fields.</p>');
       if (e.rpc) h += section('Takes', msg(e.rpc.request)) + section('Returns', msg(e.rpc.response));
@@ -780,6 +808,21 @@
     }
     // The +/− before a card's name opens and closes it; cards with nothing inside have none.
     const fold = (e, cs, group) => cs.length ? `<button type="button" class="fold" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name || e.id)}" title="${group ? 'Close' : 'Open'}">${group ? '−' : '+'}</button>` : '';
+    // Following a request opens the cards holding every declaration on its way and what it reaches, and lights them.
+    async function follow(id) {
+      const t = id && byId.get(id)?.trace;
+      trace = t ? { id, links: new Set(t.links.map((i) => D.codeLinks[i])), rels: new Set(t.relations.map((i) => D.relations[i])), nodes: t.nodes } : null;
+      if (trace) {
+        const ids = [...t.nodes, ...t.relations.map((i) => D.relations[i].to)];
+        for (const n of ids) for (const a of ancestors(n)) open.add(a);
+        if (t.relations.some((i) => !shown(D.relations[i].to))) { tInfra.checked = true; store.set('infra', true); }
+        await layout();
+        highlight();
+        fitTo([...document.querySelectorAll('#nodes .node.hot, #nodes .node.sel')].map((n) => n.dataset.id));
+      }
+      highlight();
+      showPanel();
+    }
     function toggle(id) {
       if (open.has(id)) { open.delete(id); for (const d of D.elements) if (isAncestor(id, d.id)) open.delete(d.id); }
       else open.add(id);
@@ -826,6 +869,8 @@
     $('#pbody').addEventListener('click', (ev) => {
       const a = ev.target.closest('[data-go]');
       if (a) { ev.preventDefault(); select(a.dataset.go, true); return; }
+      const f = ev.target.closest('[data-follow]');
+      if (f) { follow(trace?.id === f.dataset.follow ? '' : f.dataset.follow); return; }
       const m = ev.target.closest('[data-more]');
       if (m) showPanel(Number(m.dataset.more));
     });
@@ -846,7 +891,7 @@
     $('#b-none').addEventListener('click', async () => { open = new Set(); await layout(); fit(); });
     document.addEventListener('keydown', (ev) => {
       if (ev.target.closest('input')) return;
-      if (ev.key === 'Escape') select('', false);
+      if (ev.key === 'Escape') { if (trace) follow(''); else select('', false); }
       else if (ev.key === '+' || ev.key === '=') zoomBy(1.25);
       else if (ev.key === '-') zoomBy(0.8);
       else if (ev.key === '0') fit(1.2);

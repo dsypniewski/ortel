@@ -79,6 +79,9 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
   streaming rpc when either side streams; its page lists both messages' fields. Messages get no cards.
 - **UI-56** *(done, user)* A declaration that tests call says "tested by N" on its card and lists those tests on its
   page, even while test code is hidden; following one shows test code.
+- **UI-57** *(done, user)* A route's or rpc's page says how many declarations a request reaches and which stores and
+  services after them, with "Follow a request from here": it opens the cards on the way, lights the request's
+  arrows and cards, dims the rest and fits them on screen; Escape or "Stop following" ends it.
 - **UI-27** *(done)* Clicking an arrow lists what it stands for.
 
 ## Highlighting

@@ -472,6 +472,17 @@
           "$ref": "#/$defs/strings",
           "description": "Libraries from outside the repository a declaration uses, as its index records them."
         },
+        "trace": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["links", "relations", "nodes"],
+          "description": "For an HTTP route or rpc: where a request to it goes.",
+          "properties": {
+            "links": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "Indexes into codeLinks: the code links followed." },
+            "relations": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "Indexes into relations: what the reached code reads, writes, calls or messages without code links." },
+            "nodes": { "$ref": "#/$defs/strings", "description": "The declarations reached, the route or rpc first." }
+          }
+        },
         "testedBy": {
           "$ref": "#/$defs/strings",
           "description": "The tests that call a declaration of non-test code, directly or through other test code, by code id."

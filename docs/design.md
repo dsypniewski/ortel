@@ -652,7 +652,9 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   Dockerfile stages followed (dockerfile@2, yaml@4): an object spans its YAML document, a patch or artifact its entry, a stage
   its instructions, and the images and variables a manifest sets carry their lines. With those lines a deploys
   relation starts at its object, and `view.configLinks` joins each variable the object sets to the code reading it
-  in the deployed element (a `config` link the deploys relation stands for, so it shows with the deployments).
+  in the deployed element (a `config` link the deploys relation stands for, so it shows with the deployments). Every route and rpc
+  carries the trace of a request to it, worked out in Go (`view.traces`), so the viewer only lights it; tests
+  calling production code mark what they call (`view.testedBy`), and rpcs carry their messages from the .proto.
 - **Decision (2026-12-14): a gRPC service lives where it is exposed, not in its file.** API definitions are shared
   (one `protos/demo.proto` for the whole system, plus copies in several services), so nesting services in the file
   put every service in every copy. A service now sits in the element an `exposes` relation citing `grpc-serves:X`

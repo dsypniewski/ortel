@@ -43,6 +43,9 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-36** *(done, user)* A declaration of non-test code that test code calls (an index call, rpc or HTTP call)
   records the tests making that call: the tests the runner finds that reach the caller through test code, or the
   calling test code itself when no such test does.
+- **CA-37** *(done, user)* Each HTTP route and rpc records where a request to it goes: the calls, gRPC and HTTP
+  calls and handler links followed forward through non-test code, the declarations reached, and the relations
+  without code links (calls, publishes, subscribes, reads, writes) that start at a reached declaration or its file.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

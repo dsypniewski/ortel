@@ -72,6 +72,15 @@ type Code struct {
 	// TestedBy are the tests that call a declaration of non-test code, directly or through other test code
 	// (see testedBy).
 	TestedBy []string `json:"testedBy,omitempty"`
+	Trace    *Trace   `json:"trace,omitempty"` // for an HTTP route or rpc: where a request to it goes (see traces)
+}
+
+// Trace is where a request to an HTTP route or rpc goes: the code links followed from it and the relations to
+// what the code reached reads, writes, calls or messages.
+type Trace struct {
+	Links     []int    `json:"links"`     // indexes into codeLinks
+	Relations []int    `json:"relations"` // indexes into relations
+	Nodes     []string `json:"nodes"`     // the declarations reached, the route or rpc first
 }
 
 // RPC is what a gRPC rpc takes and returns.
@@ -309,6 +318,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 	v.relationLinks(m, parent)
 	v.relationEnds(owners, parent, byPath)
 	v.configLinks(owners, byPath)
+	v.traces()
 	v.addTexts(desc, byPath)
 	return v
 }
@@ -1111,5 +1121,61 @@ func (v *View) testedBy() {
 			}
 		}
 		v.Code[idx[to]].TestedBy = slices.Sorted(maps.Keys(set))
+	}
+}
+
+// traces follows a request from each HTTP route and rpc card: forward along calls, gRPC and HTTP calls and the
+// links from routes and rpcs to their handlers, through non-test code; then to the relations without code links
+// (calls, publishes, subscribes, reads, writes) that start at a reached declaration or its file.
+func (v *View) traces() {
+	out := map[string][]int{}
+	for i, l := range v.CodeLinks {
+		switch l.Kind {
+		case "call", "rpc", "http", "handles":
+			out[l.From] = append(out[l.From], i)
+		}
+	}
+	idx := map[string]int{}
+	for i, c := range v.Code {
+		idx[c.ID] = i
+	}
+	for i := range v.Code {
+		start := &v.Code[i]
+		if start.Decl != "http-route" && start.Decl != "proto-rpc" || start.Test {
+			continue
+		}
+		t := &Trace{Links: []int{}, Relations: []int{}, Nodes: []string{start.ID}}
+		seen := map[string]bool{start.ID: true}
+		for q := 0; q < len(t.Nodes); q++ {
+			for _, li := range out[t.Nodes[q]] {
+				to := v.CodeLinks[li].To
+				if j, ok := idx[to]; !ok || v.Code[j].Test {
+					continue
+				}
+				t.Links = append(t.Links, li)
+				if !seen[to] {
+					seen[to] = true
+					t.Nodes = append(t.Nodes, to)
+				}
+			}
+		}
+		at := map[string]bool{}
+		for _, n := range t.Nodes {
+			at[n], at["f:"+v.Code[idx[n]].Path] = true, true
+		}
+		for ri, r := range v.Relations {
+			switch r.Kind {
+			case "calls", "publishes", "subscribes", "reads", "writes":
+			default:
+				continue
+			}
+			if len(r.Links) == 0 && slices.ContainsFunc(r.FromCode, func(n string) bool { return at[n] }) {
+				t.Relations = append(t.Relations, ri)
+			}
+		}
+		slices.Sort(t.Links)
+		if len(t.Links) > 0 || len(t.Relations) > 0 {
+			start.Trace = t
+		}
 	}
 }
