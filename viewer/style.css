@@ -76,9 +76,9 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 .tech{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .node>.head{display:flex;align-items:stretch;gap:9px}
 .head>.hb{flex:1;min-width:0}
-.fold{flex:none;align-self:stretch;display:grid;place-items:center;width:32px;min-height:36px;padding:0 0 2px;border:1px solid color-mix(in srgb,var(--k) 55%,var(--line));border-radius:7px;background:var(--card);color:var(--ink);font:500 22px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
-.fold:hover{border-color:var(--ink);background:color-mix(in srgb,var(--k) 12%,var(--card))}
-.fold:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.fold{flex:none;align-self:stretch;display:grid;place-items:center;width:26px;min-height:36px;margin-left:-4px;padding:0 0 2px;border:0;background:none;color:var(--ink);font:400 26px/1 ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer;opacity:.75}
+.fold:hover{opacity:1}
+.fold:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:4px}
 .nm{font-weight:650;font-size:16px;line-height:1.25;margin:3px 0 2px}
 .group>.head .nm{font-size:17px}
 .k-system.group>.head .nm{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:500;font-size:24px}
