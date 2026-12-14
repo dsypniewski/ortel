@@ -10,8 +10,8 @@ evidence in the code.
 
 The name comes from Abraham Ortels (Ortelius), who made the first modern atlas in 1570.
 
-> **Status: Phase A0, the skeleton.** Workspaces, projects, schemas and validation work. Mapping, the viewer and
-> the timeline come next. See [the build order](docs/design.md#10-build-order-and-milestones).
+> **Status: Phase A1, facts.** Workspaces, projects, validation, ingest and fact extraction work. Mapping (an agent
+> names the parts), the viewer and the timeline come next. See [the build order](docs/design.md#10-build-order-and-milestones).
 
 ## How it's organised
 
@@ -47,12 +47,22 @@ ortel init --title "Acme Shop" \
   --repo https://git.example.com/acme/shop-api \
   --supporting https://git.example.com/acme/shop-docs \
   acme
+ortel ingest          # blobless clones of the project's repositories, into .cache/
+ortel facts -v        # facts at the branch head: languages, build units, contracts, deployment
+ortel facts --at v1.0 --repo shop-api   # facts at another commit
 ortel validate        # schemas, ids, versions; exit code 1 on errors
 ortel workspace       # what this folder belongs to
 ortel version
 ```
 
 Commands find the workspace from the current folder upwards, or take `--workspace DIR`.
+
+**Facts** are what the code says without any judgment: imports, entry points, environment variables read and set,
+gRPC services served and called, HTTP routes, declared dependencies, proto services and messages, Dockerfiles,
+Kubernetes objects, kustomize, skaffold, Helm and Terraform. Go is parsed with the standard library's parser; the
+other languages (Python, JS/TS, Java, C#) with line patterns. Facts are cached by file content, and a whole snapshot
+by tree, so a re-run on an unchanged tree takes milliseconds and always gives identical bytes. They live under
+`.cache/` because they can be rebuilt at any time; the agent-written map built on them (Phase A2) goes in `data/`.
 
 **Versions.** A new workspace pins the ortel minor version that created it (for example `^0.1`). Another version can
 read and validate it but won't write to it, and a workspace whose data layout is newer than the tool asks you to
@@ -77,6 +87,9 @@ internal/semver      versions and the ranges a workspace can pin
 internal/workspace   find, create and read workspaces and projects
 internal/validate    schema and rule checks
 internal/jsonout     deterministic JSON writing
+internal/gitx        blobless clones, tree listings, batched blob reads (shells out to git)
+internal/facts       fact extractors per file type, build units, snapshots and their cache
+internal/testrepo    fixture git repositories for tests
 schemas/             JSON schemas for every file ortel reads or writes (embedded in the binary)
 templates/           what `ortel init` writes
 briefs/              agent briefs per job kind (from Phase A2)

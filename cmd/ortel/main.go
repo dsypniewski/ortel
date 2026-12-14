@@ -21,6 +21,8 @@ const usage = `ortel maps codebases and their history.
 
 Usage:
   ortel init [flags] [PROJECT]   make this folder a workspace (if it isn't one) and add a project to it
+  ortel ingest [flags] [PROJECT] clone or update the project's repositories (blobless, into .cache/)
+  ortel facts [flags] [PROJECT]  extract facts (imports, contracts, build units, deployment) at a commit
   ortel validate [flags]         check the workspace: schemas, ids, versions
   ortel workspace [flags]        show the workspace this folder belongs to
   ortel version                  print the version
@@ -40,6 +42,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	cmds := map[string]func([]string, semver.Version, io.Writer) error{
 		"init":      cmdInit,
+		"ingest":    cmdIngest,
+		"facts":     cmdFacts,
 		"validate":  cmdValidate,
 		"workspace": cmdWorkspace,
 		"version": func([]string, semver.Version, io.Writer) error {

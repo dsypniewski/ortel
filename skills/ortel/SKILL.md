@@ -1,7 +1,7 @@
 ---
 name: ortel
 description: Set up and check Ortel workspaces, the folders that hold the projects Ortel maps (a system's repositories and the data about them). Use when the user types /ortel, wants to start mapping a codebase or a set of repositories with Ortel, or asks to add a project or repository to an Ortel workspace.
-argument-hint: "[init PROJECT --repo URL… | validate | status]"
+argument-hint: "[init PROJECT --repo URL… | facts | validate | status]"
 ---
 
 # Ortel
@@ -9,8 +9,8 @@ argument-hint: "[init PROJECT --repo URL… | validate | status]"
 Ortel maps a system's codebases and their history. The `ortel` CLI does the deterministic work; you do the parts
 that need judgment, through briefs in this plugin's `briefs/` folder.
 
-**Current version: Phase A0.** Only workspace setup and checking exist. Mapping, the viewer and the timeline aren't
-built yet: say so if asked, and don't improvise a map by hand.
+**Current version: Phase A1.** Workspace setup, checking, ingest and fact extraction exist. Mapping, the viewer and
+the timeline aren't built yet: say so if asked, and don't improvise a map by hand.
 
 ## Get the CLI
 
@@ -35,6 +35,11 @@ error in plain words and offer the fix; for a version pin mismatch, explain that
 upgrade.
 
 **Status** (`/ortel status`): run `ortel workspace` and summarise it.
+
+**Facts** (`/ortel facts [--at REV]`): run `ortel ingest`, then `ortel facts -v`. Summarise the languages, the
+build units and the contracts in a few lines. The full snapshot is the JSON file it names under `.cache/`; read it
+when the person asks a specific question (which services call which, what reads an environment variable…). Facts are
+mechanical: say so when you draw a conclusion from them that the code doesn't state outright.
 
 ## Rules
 

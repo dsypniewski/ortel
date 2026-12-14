@@ -24,3 +24,10 @@ jobs:
           ws="$RUNNER_TEMP/ws" && mkdir "$ws" && cd "$ws"
           "$RUNNER_TEMP/ortel" init --repo https://github.com/dsypniewski/ortel demo
           "$RUNNER_TEMP/ortel" validate
+      - name: ingest + facts on the Phase A test repo
+        run: |
+          ws="$RUNNER_TEMP/shop" && mkdir "$ws" && cd "$ws"
+          "$RUNNER_TEMP/ortel" init --repo https://github.com/GoogleCloudPlatform/microservices-demo shop
+          "$RUNNER_TEMP/ortel" ingest
+          "$RUNNER_TEMP/ortel" facts -v
+          "$RUNNER_TEMP/ortel" facts | grep -q "unchanged since the last run"

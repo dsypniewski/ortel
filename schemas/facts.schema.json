@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Facts snapshot",
+  "description": "Every deterministic fact about one repository at one commit, written by `ortel facts` under .cache/snapshots/. Per-blob facts under .cache/facts/ use $defs/facts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "repo", "commit", "tree", "extractors", "summary", "units", "files"],
+  "properties": {
+    "format": { "const": 1 },
+    "repo": { "$ref": "project.schema.json#/$defs/slug" },
+    "commit": { "$ref": "#/$defs/sha" },
+    "tree": { "$ref": "#/$defs/sha" },
+    "extractors": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9.-]+@[0-9]+$" }, "uniqueItems": true },
+    "exclude": { "type": "array", "items": { "type": "string" } },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "withFacts", "generated", "excluded", "languages", "units"],
+      "properties": {
+        "files": { "type": "integer", "minimum": 0 },
+        "withFacts": { "type": "integer", "minimum": 0 },
+        "generated": { "type": "integer", "minimum": 0 },
+        "excluded": { "type": "integer", "minimum": 0 },
+        "languages": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+        "units": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } }
+      }
+    },
+    "units": { "type": "array", "items": { "$ref": "#/$defs/unit" } },
+    "files": { "type": "array", "items": { "$ref": "#/$defs/file" } }
+  },
+  "$defs": {
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "blob"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "blob": { "$ref": "#/$defs/sha" },
+        "extractor": { "type": "string" },
+        "facts": { "$ref": "#/$defs/facts" },
+        "skipped": { "type": "string" }
+      }
+    },
+    "facts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lang"],
+      "properties": {
+        "lang": { "type": "string", "minLength": 1 },
+        "generated": { "type": "boolean" },
+        "package": { "type": "string" },
+        "name": { "type": "string" },
+        "main": { "type": "boolean" },
+        "imports": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "deps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string" },
+              "version": { "type": "string" },
+              "scope": { "enum": ["dev", "test", "build", "indirect", "provider", "peer", "optional"] }
+            }
+          }
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "name"],
+            "properties": { "kind": { "type": "string" }, "name": { "type": "string" }, "detail": { "type": "string" } }
+          }
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "value"],
+            "properties": { "kind": { "type": "string" }, "value": { "type": "string" } }
+          }
+        },
+        "errors": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "path", "evidence"],
+      "properties": {
+        "kind": {
+          "enum": ["go-module", "go-binary", "node-package", "python-app", "gradle-project", "maven-project",
+                   "dotnet-project", "container-image", "terraform-module", "helm-chart", "kustomization", "k8s-workload"]
+        },
+        "name": { "type": "string" },
+        "path": { "type": "string" },
+        "lang": { "type": "string" },
+        "module": { "type": "string" },
+        "test": { "type": "boolean" },
+        "evidence": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+      }
+    }
+  }
+}

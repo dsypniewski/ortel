@@ -110,6 +110,13 @@ func Schema(name string) (*jsonschema.Schema, error) {
 	return s, nil
 }
 
+// JSONFile validates one JSON file against an embedded schema (for example "facts.schema.json").
+func JSONFile(file, schema string) *Report {
+	r := &Report{}
+	r.checkFile(filepath.Dir(file), file, schema)
+	return r
+}
+
 // checkFile validates one JSON file against a schema, adding one issue per failing location. It reports whether
 // the file was valid.
 func (r *Report) checkFile(ws, file, schema string) bool {

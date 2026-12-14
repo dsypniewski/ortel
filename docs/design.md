@@ -543,6 +543,24 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
 | **A4: Timeline v1** | Commit index, file lineage across renames, mechanical placement of commits and ranges, diffs loaded only when opened, a timeline that scales (histogram plus zoom) | Picking a commit or range lights up what changed, including renamed files |
 | **A5: Refresh and explain** | Refreshing the map edits it (keeps ids, records renames, splits, merges, retirements); `explain <sha / range / PR>` agent jobs, cached | A refresh months later keeps the map stable; explanations appear on request |
 
+**What A1 built** (2026-12-14):
+- `ortel ingest`: blobless bare clones under `.cache/repos/<project>/<repo>.git`, fetched again on each run.
+- `ortel facts [--at REV]`: lists the tree, fetches only the blobs an extractor reads in one request, and writes a
+  snapshot (`schemas/facts.schema.json`) under `.cache/snapshots/`. Per-file facts are cached under `.cache/facts/`
+  by extractor version and blob sha; a snapshot is cached by tree sha plus the extractor set. microservices-demo
+  takes about 0.4 s cold, under 0.1 s from the blob cache and 10 ms for an unchanged tree.
+- Extractors: Go (the standard library parser), go.mod, proto, Terraform, package.json, JS/TS, Python and
+  requirements files, Java, Gradle, Maven, C#, csproj, Dockerfile, and YAML (Kubernetes, kustomize, skaffold, Helm
+  charts and templates, GitHub workflows). Besides imports and dependencies they record what links services: env vars
+  read and set, gRPC services served and called, HTTP routes, images, ports. Generated files are marked.
+- Build units derived from the facts: Go modules and binaries, Node packages, Python apps, Gradle and Maven
+  projects, .NET projects, container images, Terraform modules, Helm charts, kustomizations, Kubernetes workloads.
+- Facts stay in `.cache/` rather than `data/`: they are rebuilt in seconds, so committing them would only add noise.
+  Per-tree rollups with agent summaries (the Merkle cache of 4.3) arrive with A2, which is the first thing that
+  needs them.
+- No tree-sitter: it would need cgo. Line patterns cover what the map needs; a language can move to a real parser
+  later without changing the facts format.
+
 **Phase B: full history (one repo).** This adds the key-moment design on top of Phase A.
 - pass 1 signals, scoring and agent review of candidates;
 - epochs, with deep analysis at each one;
@@ -573,14 +591,16 @@ corrections and the other ways people interact with the store.
 Until Phase D, a project has exactly one repo. The data layout already allows several (`project.json` lists repos,
 commits are keyed by sha), so Phase D adds behaviour, not a new layout.
 
-Test repos: Phase A uses a public repo of manageable size with real history (hundreds of files, about a thousand
-commits). Phase B uses one with many thousands of commits and several restructures. Phase D uses a set of related
+Test repos: Phase A uses **GoogleCloudPlatform/microservices-demo** (decided 2026-12-14): an online shop of about
+11 services in Go, C#, Java, Python and Node that talk over gRPC, with protos, Dockerfiles, Kubernetes, kustomize,
+Helm, skaffold and Terraform; about 2,700 commits and 360 files. It exercises cross-service links and the deployment
+view early. Phase B uses one with many thousands of commits and several restructures. Phase D uses a set of related
 public repos, ideally including one that was split out of a monorepo.
 
 ---
 
 ## 11. Open questions
-1. **First test repos:** which public repos to use for Phases A, B and D (see the end of section 10).
+1. **Later test repos:** which public repos to use for Phases B and D (see the end of section 10).
 2. **Where workspaces live:** Phase A can start with a local workspace. Cloud agents and the nightly run need a
    private workspace repo.
 3. **Data merges:** may the coordinator push validated `data(...)` commits straight to `main`, or should every

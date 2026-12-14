@@ -1,0 +1,183 @@
+package facts
+
+import (
+	"bytes"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+var goExtractor = &Extractor{
+	ID: "go", Version: 1,
+	Match:   func(p string) bool { return ext(p) == ".go" },
+	Extract: extractGo,
+}
+
+var goGeneratedRe = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
+
+func extractGo(src []byte) Facts {
+	f := Facts{Lang: "go"}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
+	if file == nil {
+		f.Errors = append(f.Errors, "parse: "+firstLine(err))
+		return f
+	}
+	if err != nil {
+		f.Errors = append(f.Errors, "parse: "+firstLine(err))
+	}
+	f.Package = file.Name.Name
+	f.Generated = goGeneratedRe.Match(src)
+	for _, im := range file.Imports {
+		if p, err := strconv.Unquote(im.Path.Value); err == nil {
+			f.Imports = append(f.Imports, p)
+		}
+	}
+	if f.Package == "main" {
+		for _, d := range file.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == "main" {
+				f.Main = true
+			}
+		}
+	}
+	if f.Generated {
+		// Generated stubs define Register…Server and New…Client themselves; they say nothing about who uses them.
+		f.normalize()
+		return f
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		name := calleeName(call.Fun)
+		switch {
+		case name == "Getenv" || name == "LookupEnv" || strings.Contains(strings.ToLower(name), "env"):
+			// os.Getenv("X"), os.LookupEnv("X"), and helpers such as mustMapEnv(&v, "X").
+			for _, a := range call.Args {
+				if s, ok := stringLit(a); ok && envNameRe.MatchString(s) {
+					f.ref("env-read", s)
+				}
+			}
+		case strings.HasPrefix(name, "Register") && strings.HasSuffix(name, "Server") && len(name) > len("RegisterServer"):
+			f.ref("grpc-serves", strings.TrimSuffix(strings.TrimPrefix(name, "Register"), "Server"))
+		case strings.HasPrefix(name, "New") && strings.HasSuffix(name, "Client") && len(name) > len("NewClient") && isPkgCall(call.Fun):
+			// pb.NewCartServiceClient(conn). Requiring a package selector skips local helpers like newHTTPClient.
+			f.ref("grpc-calls", strings.TrimSuffix(strings.TrimPrefix(name, "New"), "Client"))
+		case name == "HandleFunc" || name == "Handle" || name == "Path" || name == "PathPrefix":
+			if len(call.Args) > 0 {
+				if s, ok := stringLit(call.Args[0]); ok && strings.HasPrefix(s, "/") {
+					f.ref("http-route", s)
+				}
+			}
+		}
+		return true
+	})
+	f.normalize()
+	return f
+}
+
+// envNameRe matches names that look like environment variables: PORT, PRODUCT_CATALOG_SERVICE_ADDR.
+var envNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{1,}$`)
+
+func calleeName(e ast.Expr) string {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return x.Name
+	case *ast.SelectorExpr:
+		return x.Sel.Name
+	}
+	return ""
+}
+
+func isPkgCall(e ast.Expr) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	_, ok = sel.X.(*ast.Ident)
+	return ok
+}
+
+func stringLit(e ast.Expr) (string, bool) {
+	bl, ok := e.(*ast.BasicLit)
+	if !ok || bl.Kind != token.STRING {
+		return "", false
+	}
+	s, err := strconv.Unquote(bl.Value)
+	return s, err == nil
+}
+
+func firstLine(err error) string {
+	if err == nil {
+		return ""
+	}
+	s, _, _ := strings.Cut(err.Error(), "\n")
+	return s
+}
+
+var goModExtractor = &Extractor{
+	ID: "gomod", Version: 1,
+	Match:   func(p string) bool { return base(p) == "go.mod" },
+	Extract: extractGoMod,
+}
+
+// extractGoMod reads module, go and require directives. It is a small line parser rather than x/mod, which is
+// enough for the facts we keep.
+func extractGoMod(src []byte) Facts {
+	f := Facts{Lang: "go.mod"}
+	inBlock := ""
+	for _, raw := range bytes.Split(src, []byte("\n")) {
+		line := string(raw)
+		indirect := strings.Contains(line, "// indirect")
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if inBlock != "" {
+			if fields[0] == ")" {
+				inBlock = ""
+				continue
+			}
+			if inBlock == "require" {
+				addGoReq(&f, fields, indirect)
+			}
+			continue
+		}
+		switch fields[0] {
+		case "module":
+			if len(fields) > 1 {
+				f.Name = strings.Trim(fields[1], `"`)
+			}
+		case "go":
+			if len(fields) > 1 {
+				f.Deps = append(f.Deps, Dep{Name: "go", Version: fields[1], Scope: "build"})
+			}
+		case "require", "replace", "exclude", "retract", "tool", "toolchain", "godebug":
+			if len(fields) > 1 && fields[1] == "(" {
+				inBlock = fields[0]
+			} else if fields[0] == "require" {
+				addGoReq(&f, fields[1:], indirect)
+			}
+		}
+	}
+	f.normalize()
+	return f
+}
+
+func addGoReq(f *Facts, fields []string, indirect bool) {
+	if len(fields) < 2 {
+		return
+	}
+	d := Dep{Name: strings.Trim(fields[0], `"`), Version: fields[1]}
+	if indirect {
+		d.Scope = "indirect"
+	}
+	f.Deps = append(f.Deps, d)
+}
