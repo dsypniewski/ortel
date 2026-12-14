@@ -144,8 +144,8 @@
     function symbolCard(e, group) {
       const cs = visKids(e.id);
       const lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
-      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
-      h += `</div><div class="nm">${fold(e, cs, group)}<span class="nt">${esc(e.name)}</span></div></div>`;
+      let h = `<div class="head">${fold(e, cs, group)}<div class="hb"><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
+      h += `</div><div class="nm"><span class="nt">${esc(e.name)}</span></div></div></div>`;
       if (!group) {
         const ft = [];
         if (callsOut.get(e.id)) ft.push(`calls ${callsOut.get(e.id)}`);
@@ -158,10 +158,10 @@
     function codeCard(e, group) {
       if (e.kind === 'symbol') return symbolCard(e, group);
       const cs = visKids(e.id);
-      let h = `<div class="head"><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}${e.test ? '<span class="tech">test</span>' : ''}`;
+      let h = `<div class="head">${fold(e, cs, group)}<div class="hb"><div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}${e.test ? '<span class="tech">test</span>' : ''}`;
       // A file is named by its path below its element's folder: the folder part is shown quietly before the name.
       const cut = e.kind === 'file' ? e.name.lastIndexOf('/') + 1 : 0;
-      h += `</div><div class="nm">${fold(e, cs, group)}<span class="nt">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</span></div></div>`;
+      h += `</div><div class="nm"><span class="nt">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</span></div></div></div>`;
       if (e.kind === 'folder' && !group) {
         const ins = cs.slice(0, 4).map((c) => `<span class="in">${esc(name(c).split('/').pop())}</span>`);
         if (cs.length > 4) ins.push(`<span class="in">+${cs.length - 4}</span>`);
@@ -178,8 +178,8 @@
       if (e.code) return codeCard(e, group);
       const cs = visKids(id);
       const tech = (e.tech || []).slice(0, 4).join(' · ');
-      let h = `<div class="head"><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
-      h += `</div><div class="nm">${fold(e, cs, group)}<span class="nt">${esc(e.name)}</span></div></div><p class="sm">${esc(e.summary)}</p>`;
+      let h = `<div class="head">${fold(e, cs, group)}<div class="hb"><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
+      h += `</div><div class="nm"><span class="nt">${esc(e.name)}</span></div></div></div><p class="sm">${esc(e.summary)}</p>`;
       if (!group) {
         const ft = [];
         if (e.filesTotal) ft.push(`<span>${e.filesTotal} ${e.filesTotal === 1 ? 'file' : 'files'}</span>`);
@@ -321,18 +321,23 @@
     }
     // Highlights what the hovered or selected card connects to; everything else fades.
     function highlight() {
-      const focus = hover || sel;
+      // The arrows to light for a card: for an open card, those that leave or enter it, not those between its
+      // own contents.
+      const wiresOf = (focus) => {
+        const outward = (it) => within(it.r.from, focus) !== within(it.r.to, focus);
+        return current.flatMap((w, i) => (w.a === focus || w.b === focus || w.items.some(outward) ? [i] : []));
+      };
+      let focus = hover || sel;
+      // Passing over an open card with no connections (the empty space of a system, say) changes nothing.
+      if (hover && hover !== sel && isGroup(hover) && !wiresOf(hover).length) focus = sel;
       const hotW = new Set(), hotN = new Set();
       if (edgeSel >= 0 && current[edgeSel]) { hotW.add(edgeSel); hotN.add(current[edgeSel].a); hotN.add(current[edgeSel].b); }
       if (focus) {
         hotN.add(focus);
-        current.forEach((w, i) => {
-          if (w.a === focus || w.b === focus || w.items.some((it) => within(it.r.from, focus) || within(it.r.to, focus))) {
-            hotW.add(i); hotN.add(w.a); hotN.add(w.b);
-          }
-        });
+        for (const i of wiresOf(focus)) { hotW.add(i); hotN.add(current[i].a); hotN.add(current[i].b); }
       }
-      const any = hotW.size > 0 || !!focus;
+      const lit = focus;
+      const any = hotW.size > 0 || !!lit;
       for (const g of document.querySelectorAll('#wires g.w, #wires g.lbl')) {
         const i = Number(g.dataset.w);
         const hot = hotW.has(i);
@@ -709,11 +714,12 @@
       if (!n) return;
       const id = n.dataset.id;
       if (ev.target.closest('.fold')) { toggle(id); return; }
-      if (n.classList.contains('group') && !ev.target.closest('.head, .sm')) { select('', false); return; }
       select(id === sel ? '' : id, false);
     });
     nodes.addEventListener('pointerover', (ev) => {
-      const n = ev.target.closest('.node:not(.group)');
+      let n = ev.target.closest('.node');
+      // An open top-level card spans the whole map: its empty space isn't "over" it, only its header is.
+      if (n && n.classList.contains('group') && !byId.get(n.dataset.id).parent && !ev.target.closest('.head')) n = null;
       const id = n ? n.dataset.id : '';
       if (id !== hover) { hover = id; highlight(); }
     });
