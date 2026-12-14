@@ -50,8 +50,8 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   2. the declarations that use a library the evidence cites as imported (`import:X` facts, matched against the
      libraries the indexes record each declaration using);
   3. otherwise the cited file.
-- **CA-16** *(done, user)* Code that runs at module level (outside any function) anchors a relation at its file.
-  That is correct, and file level is enough there.
+- **CA-16** *(partial)* Code that runs at module level (outside any function) anchors a relation at its file for
+  now. A lower anchor for it is still wanted (see the known limits).
 
 ## Library uses
 
