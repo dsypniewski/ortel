@@ -351,8 +351,16 @@
     function firstView() {
       const r = canvas.getBoundingClientRect();
       const k = Math.min(1, (r.width - 32) / laid.width, (r.height - 32) / laid.height);
-      if (k >= 0.6) fit();
-      else { view.k = 0.75; view.x = 16; view.y = 16; apply(); }
+      if (k >= 0.6) { fit(); return; }
+      // Too big to read whole: start where the arrows start (the first person, else the leftmost card), at a
+      // readable size, with that card on the left edge and centred vertically.
+      view.k = r.width < 600 ? 0.6 : 0.75;
+      const entry = tops.find((id) => byId.get(id).kind === 'actor' && boxes.has(id));
+      const b = entry ? boxes.get(entry) : [...boxes.values()].reduce((m, x) => (!m || x.x < m.x ? x : m), null);
+      if (!b) { view.x = 16; view.y = 16; apply(); return; }
+      view.x = 16 - b.x * view.k;
+      view.y = r.height / 2 - (b.y + b.h / 2) * view.k;
+      apply();
     }
     function screenOf(id) {
       const b = boxes.get(id);
@@ -377,7 +385,14 @@
       if (ev.target.closest('input, #zoom')) return;
       pts.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (pts.size === 1) start = { x: ev.clientX, y: ev.clientY };
-      if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: view.k }; dragged = true; }
+      if (pts.size === 2) {
+        // Remember which map point sits between the fingers; it stays under them while they move.
+        const [a, b] = [...pts.values()];
+        const r = canvas.getBoundingClientRect();
+        const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: view.k, wx: (mx - view.x) / view.k, wy: (my - view.y) / view.k };
+        dragged = true;
+      }
     });
     canvas.addEventListener('pointermove', (ev) => {
       const p = pts.get(ev.pointerId);
@@ -386,7 +401,9 @@
         if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
         dragged = true;
         canvas.classList.add('drag');
-        try { canvas.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
+        // A mouse is captured so the drag continues outside the canvas. Touch needs nothing: the browser already
+        // sends a finger's events to where it landed, and they bubble here.
+        if (ev.pointerType === 'mouse') try { canvas.setPointerCapture(ev.pointerId); } catch { /* pointer already gone */ }
         window.getSelection()?.removeAllRanges();
       }
       const dx = ev.clientX - p.x, dy = ev.clientY - p.y;
@@ -394,7 +411,11 @@
       if (pts.size === 2 && pinch) {
         const [a, b] = [...pts.values()];
         const r = canvas.getBoundingClientRect();
-        zoomAt(pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+        const mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top;
+        view.k = Math.min(2.5, Math.max(0.15, pinch.k * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+        view.x = mx - pinch.wx * view.k;
+        view.y = my - pinch.wy * view.k;
+        apply();
       } else if (pts.size === 1) {
         view.x += dx; view.y += dy; apply();
       }
@@ -407,7 +428,6 @@
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
-    canvas.addEventListener('lostpointercapture', up);
     // Swallow the click that ends a drag, before any card or button sees it.
     canvas.addEventListener("click", (ev) => { if (dragged) { ev.stopImmediatePropagation(); ev.preventDefault(); dragged = false; } }, true);
     canvas.addEventListener('dragstart', (ev) => ev.preventDefault());

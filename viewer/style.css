@@ -130,9 +130,15 @@ a.el{cursor:pointer;font-weight:600}
 .key li{display:flex;align-items:center;gap:8px;margin:3px 0}
 
 @media (max-width:760px){
+  #top{gap:6px 10px;padding:6px 12px}
+  #title{flex-basis:100%}#pname{font-size:19px}
+  #find{flex:1}#q{width:100%;height:40px}
+  /* One row of controls that scrolls sideways, so the map keeps most of the screen. */
+  #tools{flex-basis:100%;flex-wrap:nowrap;overflow-x:auto;gap:8px;padding-bottom:2px;scrollbar-width:none}
+  #tools>*{flex:none}
+  .tog{white-space:nowrap}
   #main{flex-direction:column}
-  #canvas{min-height:62vh}
-  #panel{width:auto;border-left:0;border-top:1px solid var(--line);max-height:50vh}
+  #canvas{min-height:0}
+  #panel{width:auto;border-left:0;border-top:1px solid var(--line);max-height:45vh}
   #hint{display:none}
-  #tools{gap:4px 10px}
 }
