@@ -14,6 +14,7 @@ check:
     go vet ./...
     go test ./...
     go build ./cmd/ortel
+    node --check viewer/app.js
 
 fmt:
     gofmt -w .

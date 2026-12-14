@@ -1,7 +1,7 @@
 ---
 name: ortel
 description: Set up and check Ortel workspaces, the folders that hold the projects Ortel maps (a system's repositories and the data about them). Use when the user types /ortel, wants to start mapping a codebase or a set of repositories with Ortel, or asks to add a project or repository to an Ortel workspace.
-argument-hint: "[init PROJECT --repo URL… | facts | map | show | validate | status]"
+argument-hint: "[init PROJECT --repo URL… | facts | map | show | view | validate | status]"
 ---
 
 # Ortel
@@ -9,8 +9,8 @@ argument-hint: "[init PROJECT --repo URL… | facts | map | show | validate | st
 Ortel maps a system's codebases and their history. The `ortel` CLI does the deterministic work; you do the parts
 that need judgment, through briefs in this plugin's `briefs/` folder.
 
-**Current version: Phase A2.** Workspace setup, checking, ingest, facts and the map exist. The viewer and the
-timeline aren't built yet: say so if asked.
+**Current version: Phase A3.** Workspace setup, checking, ingest, facts, the map and the viewer exist. The
+timeline isn't built yet: say so if asked.
 
 ## Get the CLI
 
@@ -50,6 +50,10 @@ mechanical: say so when you draw a conclusion from them that the code doesn't st
 
 **Show** (`/ortel show`): run `ortel map show` and explain the map in a few sentences: the containers and how they
 talk. Use `--paths` when they ask where something lives.
+
+**View** (`/ortel view`): on the person's own machine, run `ortel serve` in the background and give them the
+address. In a cloud session, run `ortel build-site -o DIR` instead; if you can publish artifacts, publish the
+folder's four files (index.html, app.js, style.css, data.js) as a private artifact and give them the link.
 
 ## Rules
 

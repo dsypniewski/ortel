@@ -112,6 +112,17 @@ func TestMapFlow(t *testing.T) {
 	}
 	os.WriteFile(mapFile, saved, 0o644)
 
+	// The viewer: a static site, and the same files served with fresh data.
+	if out, code = ortelIn(t, dir, "build-site"); code != 0 || !strings.Contains(out, "6 elements, 1 relations") {
+		t.Errorf("build-site (%d): %s", code, out)
+	}
+	for _, f := range []string{"index.html", "app.js", "style.css", "data.js"} {
+		if _, err := os.Stat(filepath.Join(dir, ".cache", "site", "shop", f)); err != nil {
+			t.Errorf("site file: %v", err)
+		}
+	}
+	checkSiteHandler(t, dir)
+
 	// The next job starts from the current map.
 	out, _ = ortelIn(t, dir, "map", "prepare")
 	if !strings.Contains(out, "Previous: shop/data/model/map.json") || strings.Contains(out, job.ID) {

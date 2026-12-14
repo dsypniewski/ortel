@@ -25,3 +25,9 @@ var Templates embed.FS
 //
 //go:embed briefs/*.md
 var Briefs embed.FS
+
+// Viewer holds the static viewer (viewer/index.html, app.js, style.css). `ortel build-site` copies it next to the
+// data file it reads, and `ortel serve` serves it.
+//
+//go:embed viewer/*.html viewer/*.js viewer/*.css
+var Viewer embed.FS

@@ -129,7 +129,8 @@ There are two kinds of place things live, and none of the parts is a long-runnin
 
 **Stack recommendation:**
 - `ortel` CLI in **Go**: a single static binary, and fast git and tree-sitter bindings.
-- Viewer in **TypeScript/React**.
+- Viewer in plain JavaScript with no build step, embedded in the binary (changed from TypeScript/React in A3; see
+  section 10).
 - No database server; SQLite only as a derived index.
 
 ---
@@ -229,7 +230,7 @@ ortel/
   briefs/                     agent briefs per job kind (versioned with the tool)
   skills/ortel/SKILL.md      the /ortel skill
   .claude-plugin/             Claude Code plugin: skill + MCP server config, so `/plugin install` sets up a machine
-  viewer/                     TypeScript/React static site
+  viewer/                     static site: plain HTML, CSS and JavaScript, embedded in the binary
   .github/workflows/          the tool's own CI and releases, plus reusable workflows (`workflow_call`) for workspaces
   templates/                  what `ortel init` writes: workspace README and .gitignore, project skeleton (later: caller workflows)
   testdata/                   scripted fixture repos for golden tests
@@ -578,6 +579,27 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   `data/model/elements.json`; `ortel validate` checks both, including the facts when the repository is cloned.
   `ortel map show` prints the tree with file counts and relations. In Claude Code, `/ortel map` runs the whole job.
 - The map format is the state at one commit. Phase B keeps the same element shape and stores one state per epoch.
+
+**What A3 built** (2026-12-14):
+- `internal/view` builds the data the viewer reads (format 1, schemas/view.schema.json): the map, and for each element
+  what the facts say about the files it owns (file counts with and without its descendants, languages, build units,
+  gRPC services served and called, routes, environment variables read), every file with its owner, web links for
+  GitHub and GitLab, and arrows derived from facts alone (gRPC clients matched to the elements that serve the
+  service; Go imports resolved through go.mod, relative JS imports and Python imports resolved to files). It is the
+  first form of the query layer of section 7; it is built on demand and never stored.
+- The viewer (`viewer/`) shows actors, the system and externals as nested boxes, grouped by kind, that open in place.
+  Arrows go to the nearest box on screen (the gateway rule: an arrow to something inside a closed box ends at that
+  box, and arrows that share both ends are merged with a count). Map relations are solid, derived arrows dashed and
+  off by default, deploy arrows off by default. Clicking a box opens its page: summary, details, relations both ways
+  with evidence linked to the lines on the web host, children, facts, derived arrows, owned patterns and files.
+  Clicking an arrow lists what it stands for. Search covers element names, ids, summaries and file paths.
+- `ortel build-site` writes index.html, app.js, style.css and data.js (the data as a script, so the site also works
+  from `file://`). `ortel serve` serves the same files and rebuilds data.js on every load.
+- **Stack change:** the viewer is plain JavaScript with no build step instead of TypeScript/React. It is small, it is
+  embedded in the Go binary, and it keeps the tool's no-toolchain build (`go build` is all it takes). Revisit if the
+  timeline and time travel (Phase B) outgrow it.
+- Layout is the browser's own flow (sorted by kind, then name), so boxes stay put while the map doesn't change.
+  Positions keyed by element id across time (section 8) come with Phase B.
 
 **Phase B: full history (one repo).** This adds the key-moment design on top of Phase A.
 - pass 1 signals, scoring and agent review of candidates;

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ortel map</title>
+<meta name="claude:search" content="A map of a software system drawn from its code: nested boxes for services, datastores, interfaces and infrastructure, with arrows for calls and deployments. Open a box in place to see what is inside, click one to read its page with owned files, facts and evidence. Like a C4 or architecture diagram browser.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div id="title"><b id="pname">Ortel</b> <span id="repo"></span></div>
+  <div id="tools">
+    <div id="find">
+      <input id="q" type="search" placeholder="Find an element or file" autocomplete="off" aria-label="Find an element or file">
+      <div id="hits" hidden></div>
+    </div>
+    <label class="tog"><input id="t-derived" type="checkbox"> Arrows from facts</label>
+    <label class="tog"><input id="t-deploy" type="checkbox"> Deploy arrows</label>
+    <button id="b-all" type="button">Open all</button>
+    <button id="b-none" type="button">Close all</button>
+  </div>
+</header>
+<main id="main">
+  <section id="canvas" aria-label="Map">
+    <div id="stage"><svg id="edges" aria-hidden="true"></svg><div id="boxes"><p class="empty">Loading the map…</p></div></div>
+  </section>
+  <aside id="panel" aria-live="polite"></aside>
+</main>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

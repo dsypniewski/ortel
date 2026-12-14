@@ -30,14 +30,17 @@ design's foundations).
 ## Code layout
 
 - `cmd/ortel`: command parsing and output only; logic lives in `internal/`.
-- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts, model, mapjob; later
-  query…).
+- `internal/<area>`: one package per area (semver, workspace, validate, jsonout, gitx, facts, model, mapjob, view;
+  later query…).
 - `internal/model`: the map and its rules (`Check`). Every rule a brief states that can be checked mechanically
   belongs here too, with a test in `model_test.go` that shows it firing.
 - `briefs/`: embedded in the binary. Changing a brief in a way that changes its output means raising its version.
 - `internal/facts`: one extractor per file type. An extractor's output must depend only on the file's contents
   (results are cached by blob sha). Changing what an extractor emits means raising its `Version`; changing the
   snapshot shape means raising `FormatVersion` and the schema's `format`.
+- `viewer/`: the static viewer, plain JavaScript with no build step, embedded through `embed.go`. It reads only
+  `window.ORTEL_DATA` (built by `internal/view`, shape in `schemas/view.schema.json`). Check it with
+  `node --check viewer/app.js`; anything it shows that can be worked out in Go is worked out in `internal/view`.
 - Tests that need a repository build one with `internal/testrepo` (served over file:// with partial clone on).
 - `schemas/`, `templates/`: embedded into the binary through `embed.go` at the module root.
 
