@@ -172,7 +172,7 @@
       const tech = (e.tech || []).slice(0, 4).join(' · ');
       let h = `<div class="head"><div class="hd"><span class="kd">${esc(KIND_NAME[e.kind] || e.kind)}</span>${tech ? `<span class="tech">${esc(tech)}</span>` : ''}`;
       if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
-      h += `</div><div class="nm">${esc(e.name)}</div><p class="sm">${esc(e.summary)}</p></div>`;
+      h += `</div><div class="nm">${esc(e.name)}</div></div><p class="sm">${esc(e.summary)}</p>`;
       if (!group) {
         const ft = [];
         if (e.filesTotal) ft.push(`<span>${e.filesTotal} ${e.filesTotal === 1 ? 'file' : 'files'}</span>`);
@@ -633,7 +633,7 @@
       const n = (k) => D.elements.filter((e) => e.kind === k).length;
       const unplaced = (D.files || []).filter((f) => !f.owner).length;
       let h = `<div class="crumb"></div><h1>${esc(D.project?.title || D.project?.name || 'Map')}</h1>`;
-      h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; open a card to see what is inside, down to its folders, files and what each file declares. Arrows into a closed card name what they reach inside it.</p>`;
+      h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click its header to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
       h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('maybe', 'may call: the name fits a few declarations, such as the implementations of an interface') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
@@ -688,7 +688,7 @@
       if (ev.target.closest('.tw')) { toggle(id); return; }
       // A click anywhere on the header of a card that has something inside opens or closes it, and shows its page.
       if (ev.target.closest('.head') && visKids(id).length) { if (sel !== id) select(id, false); toggle(id); return; }
-      if (n.classList.contains('group') && !ev.target.closest('.head')) { select('', false); return; }
+      if (n.classList.contains('group') && !ev.target.closest('.head, .sm')) { select('', false); return; }
       select(id === sel ? '' : id, false);
     });
     nodes.addEventListener('pointerover', (ev) => {

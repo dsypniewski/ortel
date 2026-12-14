@@ -51,13 +51,17 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 #hint{position:absolute;right:16px;top:12px;margin:0;font-size:13px;color:var(--soft);pointer-events:none}
 
 /* Cards */
-.node{--pt:8px;--px:12px;position:absolute;background:var(--card);border:1.5px solid var(--line);border-top:4px solid var(--k);border-radius:10px;padding:var(--pt) var(--px) 10px;cursor:pointer;
+.node{--pt:8px;--px:12px;--pb:10px;position:absolute;background:var(--card);border:1.5px solid var(--line);border-top:4px solid var(--k);border-radius:10px;padding:var(--pt) var(--px) var(--pb);cursor:pointer;
   box-shadow:0 1px 2px #06222e14,0 4px 14px #06222e0f;overflow:hidden}
 .node:hover{border-color:var(--k)}
 .node.group{background:var(--group);box-shadow:none;border-style:solid;border-width:1.5px;border-top-width:4px;overflow:visible;cursor:default}
-.node.group>.head{margin:calc(-1 * var(--pt)) calc(-1 * var(--px)) 10px;padding:var(--pt) var(--px) 10px;cursor:pointer;
-  background:color-mix(in srgb,var(--k) 18%,var(--card));border-bottom:1.5px solid color-mix(in srgb,var(--k) 55%,transparent);border-radius:5px 5px 0 0}
-.node.group>.head:hover{background:color-mix(in srgb,var(--k) 28%,var(--card))}
+/* Every card's header is a band in its kind colour, open or folded; a click anywhere on it opens or closes the card. */
+.node>.head{margin:calc(-1 * var(--pt)) calc(-1 * var(--px)) 8px;padding:var(--pt) var(--px) 8px;cursor:pointer;
+  background:color-mix(in srgb,var(--k) 18%,var(--card));border-bottom:1.5px solid color-mix(in srgb,var(--k) 55%,transparent);
+  border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0}
+.node:not(.group)>.head:last-child{margin-bottom:calc(-1 * var(--pb));padding-bottom:var(--pb);border-bottom:0;border-radius:inherit}
+.node>.head:hover{background:color-mix(in srgb,var(--k) 28%,var(--card))}
+.node.group>.head{margin-bottom:10px;padding-bottom:10px}
 .node.k-system.group{background:transparent;border-width:2px;border-top-width:6px}
 .node.k-external{border-style:dashed;border-top-style:solid}
 .node.k-actor{border-radius:22px;text-align:center}
@@ -76,17 +80,17 @@ code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:any
 .group>.head>.nm{font-size:17px}
 .k-system.group>.head>.nm{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:500;font-size:24px}
 .sm{margin:4px 0 0;font-size:13px;line-height:1.4;color:var(--soft);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.group>.head>.sm{-webkit-line-clamp:1;max-width:720px}
+.group>.sm{-webkit-line-clamp:1;max-width:720px}
 .ft{margin-top:6px;font-size:12px;color:var(--soft);display:flex;flex-wrap:wrap;gap:4px}
 .ft .in{background:var(--bg);border-radius:5px;padding:0 6px}
 .node.k-folder{border-top-width:3px;background:light-dark(#fffaf0,#14303a)}
 .node.k-folder.group{background:light-dark(#fdf8ec,#0b2a36)}
-.node.k-file{border-top-width:2px;--pt:6px;--px:10px;padding-bottom:8px}
+.node.k-file{border-top-width:2px;--pt:6px;--px:10px;--pb:8px}
 .node.k-file .nm{font:600 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 .syms{list-style:none;margin:4px 0 0;padding:0;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
 .syms li{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sk{color:var(--soft)}
-.node.k-symbol{border-top-width:2px;--pt:5px;--px:10px;padding-bottom:7px;border-radius:7px}
+.node.k-symbol{border-top-width:2px;--pt:5px;--px:10px;--pb:7px;border-radius:7px}
 .node.k-symbol .nm{font:600 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere;margin:1px 0}
 .node.k-symbol.group{background:light-dark(#faf5ff,#1a1f3d)}
 
