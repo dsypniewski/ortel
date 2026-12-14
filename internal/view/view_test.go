@@ -164,27 +164,43 @@ func TestCodeLevel(t *testing.T) {
 			t.Errorf("%s: parent %s doesn't exist", c.ID, c.Parent)
 		}
 	}
-	// Frontend has no map children: its files sit right under it, generated code folded into one folder.
-	if c, ok := code["f:src/frontend/main.go"]; !ok || c.Parent != "shop.frontend" {
+	// Source files sit straight inside their element, named by their path below the element's folder; the rest go
+	// in one flat "Other files" section.
+	if c, ok := code["f:src/frontend/main.go"]; !ok || c.Parent != "shop.frontend" || c.Name != "main.go" {
 		t.Errorf("frontend main.go: %+v", c)
 	} else if !hasSymbol(c.Symbols, "func", "main") {
 		t.Errorf("main.go declarations: %+v", c.Symbols)
 	}
-	if c, ok := code["d:shop.frontend:src/frontend/genproto/"]; !ok || c.Files != 1 || c.Name != "genproto/" {
-		t.Errorf("genproto folder: %+v", c)
+	if c, ok := code["f:src/frontend/genproto/shop.pb.go"]; !ok || c.Parent != "shop.frontend" || c.Name != "genproto/shop.pb.go" || !c.Gen {
+		t.Errorf("generated file: %+v", c)
 	}
-	// Cart has a map child, so its own files go in a "Code" folder; src/ folds the chain below it.
-	if c, ok := code["c:shop.cart"]; !ok || c.Name != "Code" || c.Parent != "shop.cart" {
-		t.Errorf("cart code folder: %+v", c)
+	if c, ok := code["o:shop.frontend"]; !ok || c.Name != "Other files" || c.Kind != "folder" || c.Parent != "shop.frontend" {
+		t.Errorf("frontend other files: %+v", c)
 	}
-	if c := code["f:src/cart/src/CartService.cs"]; !hasSymbol(c.Symbols, "class", "CartService") {
-		t.Errorf("CartService.cs declarations: %+v", c.Symbols)
+	if c := code["f:src/frontend/Dockerfile"]; c.Parent != "o:shop.frontend" {
+		t.Errorf("Dockerfile: %+v", c)
 	}
-	if c := code["c:shop"]; c.Name != "Other files" {
-		t.Errorf("system's own files: %+v", c)
+	// Cart has map children; its own source files still sit straight inside it, next to them.
+	if c := code["f:src/cart/src/CartService.cs"]; c.Parent != "shop.cart" || !hasSymbol(c.Symbols, "class", "CartService") {
+		t.Errorf("CartService.cs: %+v", c)
+	}
+	for id, c := range code {
+		if c.Kind == "folder" && !strings.HasPrefix(id, "o:") {
+			t.Errorf("folder node %s", id)
+		}
+	}
+	// Go imports land on the files of the imported package.
+	found := false
+	for _, l := range v.CodeLinks {
+		if l.From == "f:src/frontend/main.go" && l.To == "f:src/frontend/genproto/shop.pb.go" && l.Kind == "import" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no import link main.go -> genproto: %+v", v.CodeLinks)
 	}
 	// The frontend's gRPC client links to the file that serves the service.
-	found := false
+	found = false
 	for _, l := range v.CodeLinks {
 		if l.From == "f:src/frontend/main.go" && l.To == "f:src/cart/src/CartService.cs" && l.Kind == "grpc" {
 			found = true

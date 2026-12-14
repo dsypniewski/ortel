@@ -321,7 +321,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^(c|d|f|s):"
+          "pattern": "^(o|f|s):"
         },
         "parent": {
           "type": "string",

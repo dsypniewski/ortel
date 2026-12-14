@@ -588,9 +588,11 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   service; Go imports resolved through go.mod, relative JS imports and Python imports resolved to files). It is the
   first form of the query layer of section 7; it is built on demand and never stored.
 - The viewer (`viewer/`) draws the map on a canvas you pan and zoom. Cards open in place, and below the map's own
-  levels each card opens into its code: folders (chains folded), then files, then the declarations in each file
-  (types, classes, functions, methods, with their lines; methods sit inside their type), with import and gRPC
-  arrows between files and call arrows between declarations. The layout is the Eclipse
+  levels each card opens into its code, with no folder boxes: its source files (program code, API definitions and
+  infrastructure definitions) sit straight inside it, each named by its path below the element's folder, and open
+  into the declarations they hold (types, classes, functions, methods, with their lines; methods sit inside their
+  type). Every other file (build files, docs, assets, templates) goes in one flat "Other files" section, and
+  generated code is hidden until you turn it on. Import and gRPC arrows join files, call arrows join declarations. The layout is the Eclipse
   Layout Kernel (elkjs, vendored in `viewer/vendor/`): layered along the arrows, nested boxes laid out with their
   contents, arrows routed at right angles with labels ("calls · gRPC", "writes · SQL"). An arrow to something inside
   a closed card ends at that card and names its real target ("calls · gRPC → Cart store"); arrows that share both

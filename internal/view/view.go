@@ -221,8 +221,8 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string) 
 		}
 	}
 
-	dirNode := v.buildCode(m, paths, owners, byPath)
-	v.Derived, v.CodeLinks = derive(snap, owners, byPath, dirNode)
+	inDir := v.buildCode(m, paths, owners, byPath)
+	v.Derived, v.CodeLinks = derive(snap, owners, byPath, inDir)
 	v.CodeLinks = append(v.CodeLinks, v.callLinks(snap, byPath)...)
 	slices.SortFunc(v.CodeLinks, func(a, b CodeLink) int {
 		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
@@ -233,15 +233,20 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string) 
 // maxSymbols caps the declarations listed per file.
 const maxSymbols = 60
 
-// buildCode adds the folders and files of every element and returns, for each folder, the code node (or element)
-// that stands for it.
-func (v *View) buildCode(m *model.Map, paths []string, owners map[string]model.Owner, byPath map[string]*facts.File) map[string]string {
-	hasKids := map[string]bool{}
-	for _, e := range m.Elements {
-		if e.Parent != "" {
-			hasKids[e.Parent] = true
-		}
-	}
+// sourceLangs are the file types that make up what an element is: program source, API definitions and the
+// files that define infrastructure. Their files sit straight inside the element; every other file (build files,
+// docs, assets, templates) goes in the element's "Other files" section.
+var sourceLangs = map[string]bool{
+	"go": true, "javascript": true, "typescript": true, "python": true, "java": true, "csharp": true, "proto": true,
+	"kubernetes": true, "kustomize": true, "yaml-template": true, "helm-chart": true, "terraform": true,
+	"github-workflow": true, "skaffold": true,
+}
+
+// buildCode adds the code level: each element's source files as direct children (named by their path below the
+// element's own folder, so the folder still shows), with their declarations inside them, and the rest of its
+// files in one flat "Other files" section. An element with no source files holds its files directly. It
+// returns, for each folder, the source files in it, which Go imports resolve to.
+func (v *View) buildCode(m *model.Map, paths []string, owners map[string]model.Owner, byPath map[string]*facts.File) map[string][]string {
 	own := map[string][]string{}
 	var ids []string
 	for _, p := range paths {
@@ -253,83 +258,52 @@ func (v *View) buildCode(m *model.Map, paths []string, owners map[string]model.O
 		}
 	}
 	sort.Strings(ids)
-	dirNode := map[string]string{}
+	inDir := map[string][]string{}
 	for _, el := range ids {
 		files := own[el]
 		root := commonDir(files)
-		top := el
-		if hasKids[el] {
-			top = "c:" + el
-			name := "Code"
-			if e := m.ElementByID(el); e != nil && e.Kind == model.System {
-				name = "Other files" // what no part of the system claims: READMEs, docs, root config
+		var src, other []string
+		for _, f := range files {
+			if fa := byPath[f].Facts; fa != nil && sourceLangs[fa.Lang] {
+				src = append(src, f)
+			} else {
+				other = append(other, f)
 			}
-			v.Code = append(v.Code, Code{ID: top, Parent: el, Element: el, Kind: "folder", Name: name, Path: root, Files: len(files)})
 		}
-		if _, ok := dirNode[root]; !ok {
-			dirNode[root] = top
+		otherParent := el
+		if len(src) > 0 && len(other) > 0 {
+			otherParent = "o:" + el
+			v.Code = append(v.Code, Code{ID: otherParent, Parent: el, Element: el, Kind: "folder", Name: "Other files", Path: root, Files: len(other)})
 		}
-		v.addDir(el, top, root, files, byPath, dirNode)
+		for _, f := range src {
+			v.addFile(el, el, root, f, byPath)
+			if fa := byPath[f].Facts; fa.Lang == "go" && !strings.HasSuffix(f, "_test.go") {
+				d := path.Dir(f)
+				inDir[d] = append(inDir[d], "f:"+f)
+			}
+		}
+		for _, f := range other {
+			v.addFile(el, otherParent, root, f, byPath)
+		}
 	}
-	return dirNode
+	return inDir
 }
 
-// addDir adds the entries of folder dir (whose node is parent): its subfolders, folded where they hold only one
-// folder, then its files.
-func (v *View) addDir(el, parent, dir string, files []string, byPath map[string]*facts.File, dirNode map[string]string) {
-	sub := map[string][]string{}
-	var here, names []string
-	for _, f := range files {
-		rest := strings.TrimPrefix(f, dir)
-		if i := strings.Index(rest, "/"); i >= 0 {
-			n := rest[:i+1]
-			if sub[n] == nil {
-				names = append(names, n)
-			}
-			sub[n] = append(sub[n], f)
-		} else {
-			here = append(here, f)
+// addFile adds file f, under parent, with its declarations.
+func (v *View) addFile(el, parent, root, f string, byPath map[string]*facts.File) {
+	c := Code{ID: "f:" + f, Parent: parent, Element: el, Kind: "file", Name: strings.TrimPrefix(f, root), Path: f}
+	if fa := byPath[f].Facts; fa != nil {
+		c.Lang, c.Gen = fa.Lang, fa.Generated
+		for _, s := range fa.Symbols {
+			c.Symbols = append(c.Symbols, CodeSymbol{Kind: s.Kind, Name: s.Name, Line: s.Line})
+		}
+		slices.SortStableFunc(c.Symbols, func(a, b CodeSymbol) int { return a.Line - b.Line })
+		if len(c.Symbols) > maxSymbols {
+			c.Symbols = c.Symbols[:maxSymbols]
 		}
 	}
-	sort.Strings(names)
-	for _, n := range names {
-		fs := sub[n]
-		d := dir + n
-		chain := []string{d}
-		// Fold a folder that holds exactly one folder and no files into it.
-		for {
-			c := commonDir(fs)
-			if c == d || !strings.HasPrefix(c, d) {
-				break
-			}
-			next := d + strings.SplitAfter(strings.TrimPrefix(c, d), "/")[0]
-			d = next
-			chain = append(chain, d)
-		}
-		id := "d:" + el + ":" + d
-		v.Code = append(v.Code, Code{ID: id, Parent: parent, Element: el, Kind: "folder", Name: strings.TrimPrefix(d, dir), Path: d, Files: len(fs)})
-		for _, c := range chain {
-			if _, ok := dirNode[c]; !ok {
-				dirNode[c] = id
-			}
-		}
-		v.addDir(el, id, d, fs, byPath, dirNode)
-	}
-	for _, f := range here {
-		c := Code{ID: "f:" + f, Parent: parent, Element: el, Kind: "file", Name: path.Base(f), Path: f}
-		if fa := byPath[f].Facts; fa != nil {
-			c.Lang, c.Gen = fa.Lang, fa.Generated
-			for _, s := range fa.Symbols {
-				c.Symbols = append(c.Symbols, CodeSymbol{Kind: s.Kind, Name: s.Name, Line: s.Line})
-			}
-			slices.SortStableFunc(c.Symbols, func(a, b CodeSymbol) int { return a.Line - b.Line })
-			if len(c.Symbols) > maxSymbols {
-				c.Symbols = c.Symbols[:maxSymbols]
-			}
-		}
-		v.Code = append(v.Code, c)
-		v.addSymbols(el, f, byPath[f].Facts)
-	}
+	v.Code = append(v.Code, c)
+	v.addSymbols(el, f, byPath[f].Facts)
 }
 
 // commonDir is the longest folder ("a/b/", or "") that holds every path.
@@ -358,7 +332,7 @@ func commonDir(paths []string) string {
 
 // derive finds arrows from facts: gRPC calls matched to the files that serve the service, and imports that resolve
 // to files or packages. It returns them between elements (Derived) and between code nodes (CodeLink).
-func derive(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[string]*facts.File, dirNode map[string]string) ([]Derived, []CodeLink) {
+func derive(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[string]*facts.File, inDir map[string][]string) ([]Derived, []CodeLink) {
 	type key struct{ from, to, kind string }
 	edges := map[key]*Derived{}
 	add := func(from, to, kind, label string, ev Evidence) {
@@ -424,28 +398,24 @@ func derive(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[stri
 			}
 		}
 	}
-	// Each resolver returns the element and the code node an import lands in.
-	resolveGo := func(imp string) (string, string) {
+	// Each resolver returns the element and the files an import lands in (for Go, every file of the package).
+	resolveGo := func(imp string) (string, []string) {
 		for mod, dir := range goPkgs {
 			if imp == mod || strings.HasPrefix(imp, mod+"/") {
 				d := path.Clean(path.Join(dir, strings.TrimPrefix(imp, mod)))
-				key := d + "/"
-				if d == "." {
-					key = ""
-				}
-				return dirOwner[d], dirNode[key]
+				return dirOwner[d], inDir[d]
 			}
 		}
-		return "", ""
+		return "", nil
 	}
-	resolveRel := func(from, imp string, exts []string) (string, string) {
+	resolveRel := func(from, imp string, exts []string) (string, []string) {
 		base := path.Join(path.Dir(from), imp)
 		for _, e := range exts {
 			if p := base + e; byPath[p] != nil && owners[p].Element != "" {
-				return owners[p].Element, "f:" + p
+				return owners[p].Element, []string{"f:" + p}
 			}
 		}
-		return "", ""
+		return "", nil
 	}
 
 	for _, f := range snap.Files {
@@ -466,22 +436,25 @@ func derive(snap *facts.Snapshot, owners map[string]model.Owner, byPath map[stri
 			}
 		}
 		for _, imp := range f.Facts.Imports {
-			var to, node string
+			var to string
+			var nodes []string
 			switch f.Facts.Lang {
 			case "go":
-				to, node = resolveGo(imp)
+				to, nodes = resolveGo(imp)
 			case "javascript", "typescript":
 				if strings.HasPrefix(imp, ".") {
-					to, node = resolveRel(f.Path, imp, []string{"", ".js", ".ts", ".tsx", ".jsx", ".mjs", "/index.js", "/index.ts"})
+					to, nodes = resolveRel(f.Path, imp, []string{"", ".js", ".ts", ".tsx", ".jsx", ".mjs", "/index.js", "/index.ts"})
 				}
 			case "python":
 				if !strings.HasPrefix(imp, ".") {
 					p := strings.ReplaceAll(imp, ".", "/")
-					to, node = resolveRel(f.Path, p, []string{".py", "/__init__.py"})
+					to, nodes = resolveRel(f.Path, p, []string{".py", "/__init__.py"})
 				}
 			}
 			add(from, to, "import", imp, Evidence{Path: f.Path, Fact: "import:" + imp})
-			link(self, node, "import", imp)
+			for _, n := range nodes {
+				link(self, n, "import", imp)
+			}
 		}
 	}
 	out := make([]Derived, 0, len(edges))

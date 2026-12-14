@@ -5,7 +5,7 @@
   const D = window.ORTEL_DATA;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const KIND_ORDER = ['system', 'container', 'component', 'interface', 'datastore', 'infra_resource', 'external', 'actor', 'folder', 'file', 'symbol'];
+  const KIND_ORDER = ['system', 'container', 'component', 'interface', 'datastore', 'infra_resource', 'external', 'actor', 'file', 'symbol', 'folder'];
   const KIND_NAME = { system: 'System', container: 'Container', component: 'Component', interface: 'Interface', datastore: 'Datastore', infra_resource: 'Infrastructure', external: 'External system', actor: 'Person', folder: 'Folder', file: 'File', symbol: 'Declaration' };
   const SYM_SHOWN = 8;
   const CARD_W = 250;
@@ -53,10 +53,11 @@
     let open = new Set(store.get('open:' + scope, systems));
     let sel = '', hover = '', edgeSel = -1;
     let dir = store.get('dir', 'RIGHT');
-    const tDerived = $('#t-derived'), tDeploy = $('#t-deploy'), tInfra = $('#t-infra');
+    const tDerived = $('#t-derived'), tDeploy = $('#t-deploy'), tInfra = $('#t-infra'), tGen = $('#t-gen');
     tDerived.checked = store.get('derived', false);
     tDeploy.checked = store.get('deploy', false);
     tInfra.checked = store.get('infra', true);
+    tGen.checked = store.get('gen', false);
 
     // Header.
     $('#pname').textContent = D.project?.title || D.project?.name || 'Ortel';
@@ -65,7 +66,7 @@
     $('#repo').innerHTML = esc(D.repo?.id || '') + (short ? ' at ' + (D.repo.web ? `<a href="${esc(D.repo.web)}" target="_blank" rel="noopener">${esc(short)}</a>` : esc(short)) : '');
 
     // ---- What is on screen -------------------------------------------------------------------------------------
-    const shown = (id) => tInfra.checked || byId.get(id).kind !== 'infra_resource';
+    const shown = (id) => { const e = byId.get(id); return (tInfra.checked || e.kind !== 'infra_resource') && (tGen.checked || !e.generated); };
     const visKids = (id) => children(id).filter(shown);
     const isGroup = (id) => open.has(id) && visKids(id).length > 0;
     // The card an element is drawn in: itself, or the nearest closed ancestor (the gateway).
@@ -149,9 +150,11 @@
       const cs = visKids(e.id);
       let h = `<div class="hd"><span class="kd">${esc(e.kind === 'file' ? (e.lang || 'File') : 'Folder')}</span>${e.generated ? '<span class="tech">generated</span>' : ''}`;
       if (cs.length) h += `<button type="button" class="tw" aria-expanded="${group}" aria-label="${group ? 'Close' : 'Open'} ${esc(e.name)}">${group ? 'Close' : 'Open ' + cs.length}</button>`;
-      h += `</div><div class="nm">${esc(e.name)}</div>`;
+      // A file is named by its path below its element's folder: the folder part is shown quietly before the name.
+      const cut = e.kind === 'file' ? e.name.lastIndexOf('/') + 1 : 0;
+      h += `</div><div class="nm">${cut ? `<span class="dir">${esc(e.name.slice(0, cut))}</span>` : ''}${esc(e.name.slice(cut))}</div>`;
       if (e.kind === 'folder' && !group) {
-        const ins = cs.slice(0, 4).map((c) => `<span class="in">${esc(name(c))}</span>`);
+        const ins = cs.slice(0, 4).map((c) => `<span class="in">${esc(name(c).split('/').pop())}</span>`);
         if (cs.length > 4) ins.push(`<span class="in">+${cs.length - 4}</span>`);
         h += `<div class="ft"><span>${e.files} ${e.files === 1 ? 'file' : 'files'}</span>${ins.join('')}</div>`;
       }
@@ -657,7 +660,7 @@
       if (sel) setPanel(true);
       if (sel && reveal) {
         let changed = false;
-        if (!shown(sel)) { tInfra.checked = true; store.set('infra', true); changed = true; }
+        if (!shown(sel)) { tInfra.checked = true; store.set('infra', true); if (byId.get(sel).generated) { tGen.checked = true; store.set('gen', true); } changed = true; }
         for (const a of ancestors(sel)) if (!open.has(a)) { open.add(a); changed = true; }
         if (changed) await layout();
         centerOn(sel);
@@ -712,8 +715,8 @@
     });
     $('#p-close').addEventListener('click', () => setPanel(false));
     $('#p-open').addEventListener('click', () => { setPanel(true); showPanel(); });
-    for (const t of [tDerived, tDeploy, tInfra]) t.addEventListener('change', () => {
-      store.set('derived', tDerived.checked); store.set('deploy', tDeploy.checked); store.set('infra', tInfra.checked);
+    for (const t of [tDerived, tDeploy, tInfra, tGen]) t.addEventListener('change', () => {
+      store.set('derived', tDerived.checked); store.set('deploy', tDeploy.checked); store.set('infra', tInfra.checked); store.set('gen', tGen.checked);
       edgeSel = -1;
       layout();
       showPanel();
