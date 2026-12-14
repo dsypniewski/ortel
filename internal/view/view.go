@@ -69,6 +69,9 @@ type Code struct {
 	Text    string       `json:"text,omitempty"`    // what a file or declaration does, written by an agent
 	Libs    []string     `json:"libs,omitempty"`    // libraries from outside the repository a declaration uses
 	RPC     *RPC         `json:"rpc,omitempty"`     // a gRPC rpc's request and response
+	// TestedBy are the tests that call a declaration of non-test code, directly or through other test code
+	// (see testedBy).
+	TestedBy []string `json:"testedBy,omitempty"`
 }
 
 // RPC is what a gRPC rpc takes and returns.
@@ -302,6 +305,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 	slices.SortFunc(v.CodeLinks, func(a, b CodeLink) int {
 		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)
 	})
+	v.testedBy()
 	v.relationLinks(m, parent)
 	v.relationEnds(owners, parent, byPath)
 	v.configLinks(owners, byPath)
@@ -1050,4 +1054,62 @@ func keys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// testedBy marks each declaration of non-test code that test code calls (an index call, rpc or HTTP call) with
+// the tests making that call: the declarations the test runner finds (Role test) that reach the caller through
+// test code, or the caller itself when none do (test frameworks whose tests have no role yet).
+func (v *View) testedBy() {
+	idx := map[string]int{}
+	for i, c := range v.Code {
+		idx[c.ID] = i
+	}
+	isTest := func(id string) bool { i, ok := idx[id]; return ok && v.Code[i].Kind == "symbol" && v.Code[i].Test }
+	callers := map[string][]string{} // test declaration -> the test declarations calling it
+	direct := map[string][]string{}  // non-test declaration -> the test declarations calling it
+	for _, l := range v.CodeLinks {
+		if l.By != "index" || l.Kind != "call" && l.Kind != "rpc" && l.Kind != "http" || !isTest(l.From) {
+			continue
+		}
+		if isTest(l.To) {
+			callers[l.To] = append(callers[l.To], l.From)
+		} else if i, ok := idx[l.To]; ok && v.Code[i].Kind == "symbol" {
+			direct[l.To] = append(direct[l.To], l.From)
+		}
+	}
+	tests := map[string][]string{} // test declaration -> the tests reaching it, worked out once
+	testsOf := func(start string) []string {
+		if t, ok := tests[start]; ok {
+			return t
+		}
+		seen, queue, found := map[string]bool{start: true}, []string{start}, map[string]bool{}
+		for len(queue) > 0 {
+			n := queue[0]
+			queue = queue[1:]
+			if v.Code[idx[n]].Role == "test" {
+				found[n] = true
+				continue
+			}
+			for _, c := range callers[n] {
+				if !seen[c] {
+					seen[c] = true
+					queue = append(queue, c)
+				}
+			}
+		}
+		if len(found) == 0 {
+			found[start] = true
+		}
+		tests[start] = slices.Sorted(maps.Keys(found))
+		return tests[start]
+	}
+	for to, from := range direct {
+		set := map[string]bool{}
+		for _, f := range from {
+			for _, t := range testsOf(f) {
+				set[t] = true
+			}
+		}
+		v.Code[idx[to]].TestedBy = slices.Sorted(maps.Keys(set))
+	}
 }

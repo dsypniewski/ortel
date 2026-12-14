@@ -472,6 +472,10 @@
           "$ref": "#/$defs/strings",
           "description": "Libraries from outside the repository a declaration uses, as its index records them."
         },
+        "testedBy": {
+          "$ref": "#/$defs/strings",
+          "description": "The tests that call a declaration of non-test code, directly or through other test code, by code id."
+        },
         "rpc": {
           "type": "object",
           "additionalProperties": false,

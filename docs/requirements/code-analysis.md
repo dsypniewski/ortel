@@ -40,6 +40,9 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-35** *(done, user)* A gRPC rpc carries its request and response: the message types as the .proto names them,
   whether each is a stream, and the messages' fields (from the same file, then its package), read from the .proto
   extractor's message facts.
+- **CA-36** *(done, user)* A declaration of non-test code that test code calls (an index call, rpc or HTTP call)
+  records the tests making that call: the tests the runner finds that reach the caller through test code, or the
+  calling test code itself when no such test does.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

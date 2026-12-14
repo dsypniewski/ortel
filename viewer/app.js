@@ -196,6 +196,7 @@
         const ft = [];
         if (callsOut.get(e.id)) ft.push(`calls ${callsOut.get(e.id)}`);
         if (callsIn.get(e.id)) ft.push(`called by ${callsIn.get(e.id)}`);
+        if (e.testedBy) ft.push(`tested by ${e.testedBy.length}`);
         const child = e.decl === 'proto-service' ? 'rpc' : 'method';
         if (cs.length) ft.push(`${cs.length} ${child}${cs.length === 1 ? '' : 's'}`);
         if (ft.length) h += `<div class="ft">${ft.map((x) => `<span>${esc(x)}</span>`).join(' · ')}</div>`;
@@ -631,6 +632,8 @@
       const item = (id, l, said) => { const x = byId.get(id); return `<li>${roleIcon(x?.role)}${elLink(id)} <span class="rk">${esc(declName(x?.decl))}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span>${said && x?.text ? '<br>' + esc(x.text) : ''}</li>`; };
       h += section(`Calls (${outs.length})`, outs.length ? `<ul class="rl">${outs.map((l) => item(l.to, l)).join('')}</ul>` : '');
       h += section(`Called by (${ins.length})`, ins.length ? `<ul class="rl">${ins.map((l) => item(l.from, l)).join('')}</ul>` : '');
+      // The tests that call it, even with test code hidden.
+      if (e.testedBy) h += section(`Tested by (${e.testedBy.length})`, `<ul class="rl">${e.testedBy.map((id) => item(id)).join('')}</ul>`);
       // An rpc and the methods handling it, both ways.
       const handledBy = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.from === e.id), handles = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.to === e.id);
       h += section('Handled by', handledBy.length ? `<ul class="rl">${handledBy.map((l) => item(l.to)).join('')}</ul>` : '');

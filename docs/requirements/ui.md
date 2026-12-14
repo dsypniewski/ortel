@@ -77,6 +77,8 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
   declaration's page what configures it.
 - **UI-55** *(done, user)* An rpc card shows what it takes and returns ("GetCartRequest → Cart") and is labelled a
   streaming rpc when either side streams; its page lists both messages' fields. Messages get no cards.
+- **UI-56** *(done, user)* A declaration that tests call says "tested by N" on its card and lists those tests on its
+  page, even while test code is hidden; following one shows test code.
 - **UI-27** *(done)* Clicking an arrow lists what it stands for.
 
 ## Highlighting

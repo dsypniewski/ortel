@@ -556,3 +556,38 @@ func TestTexts(t *testing.T) {
 		}
 	}
 }
+
+func TestTestedBy(t *testing.T) {
+	m, snap := shop(t)
+	snap.Files = append(snap.Files, facts.File{Path: "src/frontend/main_test.go", Facts: &facts.Facts{Lang: "go", Package: "main", Symbols: []facts.Symbol{
+		{Kind: "func", Name: "TestRun", Line: 3, End: 6}, {Kind: "func", Name: "setup", Line: 8, End: 10}, {Kind: "func", Name: "helper", Line: 12, End: 14}}}})
+	var main, env int
+	for _, c := range view.Build(m, snap, view.Project{Name: "shop"}, "", nil, nil).Code {
+		switch c.ID {
+		case "s:src/frontend/main.go#main":
+			main = c.Line
+		case "s:src/frontend/main.go#mustMapEnv":
+			env = c.Line
+		}
+	}
+	src := func(l int) index.Loc { return index.Loc{File: "src/frontend/main.go", Line: l} }
+	tst := func(l int) index.Loc { return index.Loc{File: "src/frontend/main_test.go", Line: l} }
+	g := &index.Graph{Manifest: &index.Manifest{}, Links: []index.Link{
+		{From: tst(3), To: tst(8), Kind: "call", Label: "setup"},    // TestRun -> setup
+		{From: tst(8), To: src(env), Kind: "call", Label: "env"},    // setup -> mustMapEnv
+		{From: tst(3), To: src(main), Kind: "call", Label: "main"},  // TestRun -> main
+		{From: tst(12), To: src(env), Kind: "call", Label: "env"},   // helper, which no test calls -> mustMapEnv
+		{From: src(main), To: src(env), Kind: "call", Label: "env"}, // not from test code
+	}}
+	tested := map[string][]string{}
+	for _, c := range view.Build(m, snap, view.Project{Name: "shop"}, "", g, nil).Code {
+		if c.TestedBy != nil {
+			tested[c.ID] = c.TestedBy
+		}
+	}
+	run, helper := "s:src/frontend/main_test.go#TestRun", "s:src/frontend/main_test.go#helper"
+	want := map[string][]string{"s:src/frontend/main.go#main": {run}, "s:src/frontend/main.go#mustMapEnv": {run, helper}}
+	if !reflect.DeepEqual(tested, want) {
+		t.Errorf("tested by: %v", tested)
+	}
+}
