@@ -56,6 +56,7 @@ type Code struct {
 	End     int          `json:"end,omitempty"`
 	NoIndex *NoIndex     `json:"noIndex,omitempty"` // a source file whose calls the index lacks, and why
 	Supers  []string     `json:"supers,omitempty"`  // the types a type extends or implements, by name
+	Role    string       `json:"role,omitempty"`    // a declaration's special role (see Role)
 }
 
 // NoIndex says why a source file's calls aren't known.
@@ -69,6 +70,7 @@ type CodeSymbol struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 	Line int    `json:"line,omitempty"`
+	Role string `json:"role,omitempty"`
 }
 
 // CodeLink is an import or gRPC call from a file to a file or folder, or a call or use from one declaration to
@@ -381,7 +383,7 @@ func (v *View) addFile(el, parent, root, f string, byPath map[string]*facts.File
 	if fa := byPath[f].Facts; fa != nil {
 		c.Lang, c.Gen = fa.Lang, fa.Generated
 		for _, s := range fa.Symbols {
-			c.Symbols = append(c.Symbols, CodeSymbol{Kind: s.Kind, Name: s.Name, Line: s.Line})
+			c.Symbols = append(c.Symbols, CodeSymbol{Kind: s.Kind, Name: s.Name, Line: s.Line, Role: Role(s, fa, c.Test)})
 		}
 		slices.SortStableFunc(c.Symbols, func(a, b CodeSymbol) int { return a.Line - b.Line })
 		if len(c.Symbols) > maxSymbols {

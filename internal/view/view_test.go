@@ -337,3 +337,39 @@ func TestIndexLinks(t *testing.T) {
 		t.Errorf("view fails its schema: %v", r.Issues)
 	}
 }
+
+func TestRole(t *testing.T) {
+	goMain := &facts.Facts{Lang: "go", Package: "main", Main: true}
+	goLib := &facts.Facts{Lang: "go", Package: "money"}
+	pyScript := &facts.Facts{Lang: "python", Main: true}
+	pyLib := &facts.Facts{Lang: "python"}
+	java := &facts.Facts{Lang: "java", Main: true}
+	cs := &facts.Facts{Lang: "csharp"}
+	for _, c := range []struct {
+		kind, name string
+		fa         *facts.Facts
+		test       bool
+		want       string
+	}{
+		{"func", "main", goMain, false, "entry"},
+		{"func", "main", goLib, false, ""},
+		{"func", "init", goLib, false, "init"},
+		{"method", "server.init", goLib, false, ""},
+		{"func", "TestSum", goLib, true, "test"},
+		{"func", "Test", goLib, true, "test"},
+		{"func", "Testify", goLib, true, ""},
+		{"func", "TestSum", goLib, false, ""},
+		{"func", "BenchmarkSum", goLib, true, "test"},
+		{"func", "main", pyScript, false, "entry"},
+		{"func", "main", pyLib, false, ""},
+		{"method", "EmailService.__init__", pyLib, false, "constructor"},
+		{"func", "test_send", pyLib, true, "test"},
+		{"method", "AdService.main", java, false, "entry"},
+		{"method", "Program.Main", cs, false, "entry"},
+		{"type", "main", goMain, false, ""},
+	} {
+		if got := view.Role(facts.Symbol{Kind: c.kind, Name: c.name}, c.fa, c.test); got != c.want {
+			t.Errorf("Role(%s %s, %s, test=%v) = %q, want %q", c.kind, c.name, c.fa.Lang, c.test, got, c.want)
+		}
+	}
+}

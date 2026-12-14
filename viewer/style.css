@@ -163,3 +163,8 @@ a.el{cursor:pointer;font-weight:600}
 }
 #pbody .rl li,#pbody h1{overflow-wrap:anywhere}
 .nm .dir{color:var(--soft);font-weight:400}
+.role{display:inline-block;width:1em;height:1em;vertical-align:-.15em;margin-right:.3em;fill:currentColor;flex:none}
+.r-entry{color:light-dark(#15803d,#4ade80)}
+.r-init{color:light-dark(#b45309,#fbbf24)}
+.r-constructor{color:light-dark(#1d4ed8,#93c5fd)}
+.r-test{color:light-dark(#7e22ce,#d8b4fe)}

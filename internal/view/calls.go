@@ -3,6 +3,7 @@ package view
 import (
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/dsypniewski/ortel/internal/facts"
 	"github.com/dsypniewski/ortel/internal/index"
@@ -40,7 +41,7 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 			methods = append(methods, s)
 			continue
 		}
-		c := Code{ID: id(s.Name, s.Line), Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End, Test: test}
+		c := Code{ID: id(s.Name, s.Line), Parent: fileID, Element: el, Kind: "symbol", Name: s.Name, Path: file, Decl: s.Kind, Line: s.Line, End: s.End, Test: test, Role: Role(s, fa, test)}
 		if _, ok := types[s.Name]; !ok && s.Kind != "func" {
 			types[s.Name] = c.ID
 		}
@@ -52,10 +53,67 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 		if t, m, ok := strings.Cut(s.Name, "."); ok && types[t] != "" {
 			parent, name = types[t], m
 		}
-		c := Code{ID: id(s.Name, s.Line), Parent: parent, Element: el, Kind: "symbol", Name: name, Path: file, Decl: "method", Line: s.Line, End: s.End, Test: test}
+		c := Code{ID: id(s.Name, s.Line), Parent: parent, Element: el, Kind: "symbol", Name: name, Path: file, Decl: "method", Line: s.Line, End: s.End, Test: test, Role: Role(s, fa, test)}
 		v.Code = append(v.Code, c)
 		v.symIDs = append(v.symIDs, symRef{c.ID, s})
 	}
+}
+
+// Role is what is special about a declaration, by its language's rules, or "":
+//   - entry: where the program starts (Go's main in package main, main in a Python file that runs as a script,
+//     Java's main and C#'s Main in a file with an entry point);
+//   - init: runs when its package loads (Go's init);
+//   - constructor: builds an instance (Python's __init__);
+//   - test: a test the language's test runner finds (Go's TestX, BenchmarkX, FuzzX and ExampleX, and Python's
+//     test_x, in test files).
+func Role(s facts.Symbol, fa *facts.Facts, test bool) string {
+	if s.Kind != "func" && s.Kind != "method" {
+		return ""
+	}
+	name := s.Name
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		name = name[i+1:]
+	}
+	switch fa.Lang {
+	case "go":
+		switch {
+		case s.Kind == "func" && name == "main" && fa.Package == "main":
+			return "entry"
+		case s.Kind == "func" && name == "init":
+			return "init"
+		case s.Kind == "func" && test && goTest(name):
+			return "test"
+		}
+	case "python":
+		switch {
+		case s.Kind == "func" && name == "main" && fa.Main:
+			return "entry"
+		case s.Kind == "method" && name == "__init__":
+			return "constructor"
+		case test && strings.HasPrefix(name, "test"):
+			return "test"
+		}
+	case "java":
+		if s.Kind == "method" && name == "main" && fa.Main {
+			return "entry"
+		}
+	case "csharp":
+		if s.Kind == "method" && name == "Main" {
+			return "entry"
+		}
+	}
+	return ""
+}
+
+// goTest reports whether a function name is one go test runs: Test, Benchmark, Fuzz or Example, then nothing
+// or a name that doesn't start with a lower-case letter.
+func goTest(name string) bool {
+	for _, p := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
+		if rest, ok := strings.CutPrefix(name, p); ok {
+			return rest == "" || !unicode.IsLower(rune(rest[0]))
+		}
+	}
+	return false
 }
 
 // symRef ties a declaration node to the symbol it came from.

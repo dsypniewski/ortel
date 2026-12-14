@@ -8,6 +8,14 @@
   const KIND_ORDER = ['system', 'container', 'component', 'interface', 'datastore', 'infra_resource', 'external', 'actor', 'file', 'symbol', 'folder'];
   const KIND_NAME = { system: 'System', container: 'Container', component: 'Component', interface: 'Interface', datastore: 'Datastore', infra_resource: 'Infrastructure', external: 'External system', actor: 'Person', folder: 'Folder', file: 'File', symbol: 'Declaration' };
   const SYM_SHOWN = 8;
+  // Icons for declarations with a special role (worked out in internal/view: Role).
+  const ROLES = {
+    entry: ['where the program starts', '<path d="M5 2.5v11l9-5.5z"/>'],
+    init: ['runs when its package loads', '<path d="M9.5 1 3 9.5h4.5L6.5 15 13 6.5H8.5z"/>'],
+    constructor: ['constructor: builds an instance', '<path d="M8 1.5 14 5v6l-6 3.5L2 11V5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M2.5 5.2 8 8.4l5.5-3.2M8 8.4V14" fill="none" stroke="currentColor" stroke-width="1.4"/>'],
+    test: ['test', '<path d="M2.5 8.5 6.5 12.5 13.5 4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'],
+  };
+  const roleIcon = (r) => (ROLES[r] ? `<svg class="role r-${r}" viewBox="0 0 16 16" role="img" aria-label="${ROLES[r][0]}"><title>${ROLES[r][0]}</title>${ROLES[r][1]}</svg>` : '');
   const CARD_W = 250;
   const store = {
     get(k, d) { try { const v = localStorage.getItem('ortel:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -146,7 +154,7 @@
       const cs = visKids(e.id);
       const lines = e.line ? 'L' + e.line + (e.end && e.end !== e.line ? '–' + e.end : '') : '';
       let h = `<div class="head">${fold(e, cs, group)}<div class="hb"><div class="hd"><span class="kd">${esc(e.decl)}</span><span class="tech">${esc(lines)}</span>`;
-      h += `</div><div class="nm"><span class="nt">${esc(e.name)}</span></div></div></div>`;
+      h += `</div><div class="nm"><span class="nt">${roleIcon(e.role)}${esc(e.name)}</span></div></div></div>`;
       if (!group) {
         const ft = [];
         if (callsOut.get(e.id)) ft.push(`calls ${callsOut.get(e.id)}`);
@@ -169,7 +177,7 @@
         h += `<div class="ft"><span>${e.files} ${e.files === 1 ? 'file' : 'files'}</span>${ins.join('')}</div>`;
       }
       if (e.kind === 'file' && e.symbols?.length && !(group && cs.length)) {
-        h += '<ul class="syms">' + e.symbols.slice(0, SYM_SHOWN).map((x) => `<li><span class="sk">${esc(x.kind)}</span> ${esc(x.name)}</li>`).join('') + '</ul>';
+        h += '<ul class="syms">' + e.symbols.slice(0, SYM_SHOWN).map((x) => `<li><span class="sk">${esc(x.kind)}</span> ${roleIcon(x.role)}${esc(x.name)}</li>`).join('') + '</ul>';
         if (e.symbols.length > SYM_SHOWN) h += `<div class="ft">+${e.symbols.length - SYM_SHOWN} more</div>`;
       }
       return h;
@@ -565,12 +573,12 @@
     function symbolPage(e) {
       const crumbs = ancestors(e.id).reverse().map(elLink).join(' <span>›</span> ');
       const lines = e.end && e.end !== e.line ? `${e.line}-${e.end}` : String(e.line || '');
-      let h = `<div class="crumb">${crumbs}</div><h1>${esc(name(e.id))}</h1><p>${kindChip(e)}<span class="chip">${esc(e.decl)}</span></p>`;
+      let h = `<div class="crumb">${crumbs}</div><h1>${esc(name(e.id))}</h1><p>${kindChip(e)}<span class="chip">${esc(e.decl)}</span>${e.role ? `<span class="chip">${roleIcon(e.role)}${esc(ROLES[e.role][0])}</span>` : ''}</p>`;
       h += `<p>${fileLink(e.path, lines)}</p>`;
       const isCall = (l) => l.kind === 'call' || l.kind === 'rpc';
       const outs = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => isCall(l) && linkShown(l) && l.to === e.id);
       const how = (l) => (l?.kind === 'rpc' ? ' · over gRPC' : '') + (l?.via ? ' · through an interface' : '') + (l && isHier(l) ? ' · ' + l.kind : '');
-      const item = (id, l) => { const x = byId.get(id); return `<li>${elLink(id)} <span class="rk">${esc(x?.decl || '')}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span></li>`; };
+      const item = (id, l) => { const x = byId.get(id); return `<li>${roleIcon(x?.role)}${elLink(id)} <span class="rk">${esc(x?.decl || '')}${x?.path && x.path !== e.path ? ' in ' + esc(x.path.split('/').pop()) : ''}${esc(how(l))}</span></li>`; };
       h += section(`Calls (${outs.length})`, outs.length ? `<ul class="rl">${outs.map((l) => item(l.to, l)).join('')}</ul>` : '');
       h += section(`Called by (${ins.length})`, ins.length ? `<ul class="rl">${ins.map((l) => item(l.from, l)).join('')}</ul>` : '');
       // The class hierarchy: what this type builds on (linked when it is in the repository) and what builds on it.
@@ -597,7 +605,7 @@
           const node = 's:' + e.path + '#' + x.name;
           const label = byId.has(node) ? `<a class="el" data-go="${esc(node)}" href="#${esc(node)}">${esc(x.name)}</a>` : esc(x.name);
           const line = x.line && fileURL(e.path) ? ` <a class="lang" href="${esc(fileURL(e.path, String(x.line)))}" target="_blank" rel="noopener">L${x.line}</a>` : '';
-          return `<li><span class="lang">${esc(x.kind)}</span> ${label}${line}</li>`;
+          return `<li><span class="lang">${esc(x.kind)}</span> ${roleIcon(x.role)}${label}${line}</li>`;
         }).join('')}</ul>`);
         const outs = (D.codeLinks || []).filter((l) => linkShown(l) && l.from === e.id), ins = (D.codeLinks || []).filter((l) => linkShown(l) && l.to === e.id);
         h += section('Uses', outs.length ? `<ul class="rl">${outs.map((l) => `<li><span class="rk">${esc(l.kind === 'grpc' ? 'gRPC' : 'imports')}</span> <code>${esc(l.labels.join(', '))}</code><br>${elLink(l.to)}</li>`).join('')}</ul>` : '');
@@ -667,6 +675,7 @@
       h += `<p>The map of ${esc(D.repo?.id || 'the repository')}${short ? ' at ' + esc(short) : ''}. Click a card to read about it; click the + before its name to open it and see what is inside, down to its source files, the functions and classes they declare, and the calls between them. Arrows into a closed card name what they reach inside it.</p>`;
       h += '<div class="stats">' + [['containers', n('container')], ['datastores', n('datastore')], ['interfaces', n('interface')], ['relations', (D.relations || []).length], ['files', (D.files || []).length]].map(([l, v]) => `<div><b>${v}</b>${esc(l)}</div>`).join('') + '</div>';
       h += '<ul class="key">' + keyLine('calls', 'calls, publishes, subscribes') + keyLine('data', 'reads and writes') + keyLine('other', 'uses, exposes, implements') + keyLine('deploys', 'deploys (Deployments)') + keyLine('derived', 'found in the code (Arrows from code)') + keyLine('code', 'imports between files and calls between declarations (inside open cards)') + keyLine('rpc', 'calls over gRPC from one declaration to the one serving it') + keyLine('iface', 'may call: a call to an interface method, drawn to each implementation') + keyLine('inherit', 'extends or implements: a class or type and the one it builds on') + '</ul>';
+      h += '<ul class="key">' + Object.keys(ROLES).map((r) => `<li>${roleIcon(r)}${esc(ROLES[r][0])}</li>`).join('') + '</ul>';
       if (unplaced) h += `<p>${unplaced} files belong to no element.</p>`;
       h += section('Calls between declarations', indexStatus());
       const a = D.analysis || {};

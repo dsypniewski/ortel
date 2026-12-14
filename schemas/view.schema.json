@@ -428,6 +428,15 @@
               "line": {
                 "type": "integer",
                 "minimum": 1
+              },
+              "role": {
+                "enum": [
+                  "entry",
+                  "init",
+                  "constructor",
+                  "test"
+                ],
+                "description": "What is special about a declaration: entry (where the program starts), init (runs when its package or module loads), constructor, test."
               }
             }
           }
@@ -473,6 +482,15 @@
         "supers": {
           "$ref": "#/$defs/strings",
           "description": "The types a type extends or implements, by name, wherever they are declared."
+        },
+        "role": {
+          "enum": [
+            "entry",
+            "init",
+            "constructor",
+            "test"
+          ],
+          "description": "What is special about a declaration: entry (where the program starts), init (runs when its package or module loads), constructor, test."
         }
       }
     }
