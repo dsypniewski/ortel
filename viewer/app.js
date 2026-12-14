@@ -742,14 +742,21 @@
       if (ev.target.closest('.fold')) { toggle(id); return; }
       select(id === sel ? '' : id, false);
     });
+    // Pointing at a card while holding Ctrl lights its connections; letting go of Ctrl puts the highlight back.
+    let under = '', ctrl = false;
+    const setHover = () => { const id = ctrl ? under : ''; if (id !== hover) { hover = id; highlight(); } };
     nodes.addEventListener('pointerover', (ev) => {
       let n = ev.target.closest('.node');
       // An open top-level card spans the whole map: its empty space isn't "over" it, only its header is.
       if (n && n.classList.contains('group') && !byId.get(n.dataset.id).parent && !ev.target.closest('.head')) n = null;
-      const id = n ? n.dataset.id : '';
-      if (id !== hover) { hover = id; highlight(); }
+      under = n ? n.dataset.id : '';
+      ctrl = ev.ctrlKey;
+      setHover();
     });
-    nodes.addEventListener('pointerleave', () => { if (hover) { hover = ''; highlight(); } });
+    nodes.addEventListener('pointerleave', () => { under = ''; setHover(); });
+    window.addEventListener('keydown', (ev) => { if (ev.key === 'Control' && !ctrl) { ctrl = true; setHover(); } });
+    window.addEventListener('keyup', (ev) => { if (ev.key === 'Control') { ctrl = false; setHover(); } });
+    window.addEventListener('blur', () => { ctrl = false; setHover(); });
     $('#wires').addEventListener('click', (ev) => {
       const g = ev.target.closest('[data-w]');
       if (!g) return;

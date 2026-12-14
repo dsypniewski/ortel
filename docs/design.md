@@ -599,7 +599,7 @@ Commits are placed onto the HEAD model mechanically, through file lineage, rathe
   arrow starts or ends at the files its evidence cites inside it (`fromFiles`, `toFiles` in the view data) instead of
   the card's edge. An arrow to something inside
   a closed card ends at that card and names its real target ("calls · gRPC → Cart store"); arrows that share both
-  ends merge with a count. Hovering or selecting a card highlights its arrows and neighbours. Map relations are
+  ends merge with a count. Selecting a card, or pointing at it with Ctrl held, highlights its arrows and neighbours. Map relations are
   solid and coloured by kind; derived arrows and deploy arrows are off by default; infrastructure cards can be
   hidden. Clicking a card opens its page: summary, details, relations both ways with evidence linked to the lines on
   the web host, children, facts, derived arrows, owned patterns and files; a file's page lists its declarations,
