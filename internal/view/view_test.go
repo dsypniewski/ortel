@@ -380,7 +380,8 @@ func TestIndexLinks(t *testing.T) {
 	// Two types in a file of the cart, for the class hierarchy.
 	snap.Files = append(snap.Files, facts.File{Path: "src/cart/src/Store.cs", Facts: &facts.Facts{Lang: "csharp", Symbols: []facts.Symbol{
 		{Kind: "interface", Name: "IStore", Line: 3, End: 5}, {Kind: "class", Name: "RedisStore", Line: 7, End: 10},
-		{Kind: "method", Name: "RedisStore.GetCart", Line: 8, End: 9}}}})
+		{Kind: "method", Name: "RedisStore.GetCart", Line: 8, End: 9}}}},
+		facts.File{Path: "src/frontend/cart_test.go", Facts: &facts.Facts{Lang: "go", Package: "main", Symbols: []facts.Symbol{{Kind: "func", Name: "TestCart", Line: 3, End: 5}}}})
 	sub := view.Code{ID: "s:src/cart/src/Store.cs#RedisStore", Path: "src/cart/src/Store.cs", Line: 7, Decl: "class"}
 	sup := view.Code{ID: "s:src/cart/src/Store.cs#IStore", Path: "src/cart/src/Store.cs", Line: 3, Decl: "interface"}
 	subAt, supAt := index.Loc{File: sub.Path, Line: sub.Line}, index.Loc{File: sup.Path, Line: sup.Line}
@@ -395,6 +396,7 @@ func TestIndexLinks(t *testing.T) {
 			{From: at(main), To: at(env), Kind: "call", Label: "mustMapEnv"},
 			{From: at(env), To: index.Loc{File: "src/frontend/genproto/shop.pb.go", Line: 3}, Kind: "call", Label: "X"},
 			{From: at(main), To: index.Loc{File: "src/cart/src/Store.cs", Line: 8}, Kind: "rpc", Label: "CartService.GetCart"},
+			{From: index.Loc{File: "src/frontend/cart_test.go", Line: 3}, To: index.Loc{File: "src/cart/src/Store.cs", Line: 8}, Kind: "rpc", Label: "CartService.GetCart"},
 		},
 		Supers: []index.Super{{From: subAt, To: &supAt, Label: "Base"}, {From: subAt, Label: "io.Writer"}},
 		Uses:   []index.Use{{At: at(env), Lib: "cloud.google.com/go/profiler", Names: []string{"cloud.google.com/go", "cloud.google.com/go/profiler"}}},
@@ -438,6 +440,12 @@ func TestIndexLinks(t *testing.T) {
 	}
 	if exp := v.Relations[len(v.Relations)-1]; !slices.Contains(exp.Links, handles) || slices.Contains(exp.Links, rpc) {
 		t.Errorf("exposes relation links: %v (rpc %d, handles %d)", exp.Links, rpc, handles)
+	}
+	// A test calling the rpc tests the rpc and the method handling it.
+	for _, c := range v.Code {
+		if (c.ID == card || c.ID == "s:src/cart/src/Store.cs#RedisStore.GetCart") && !reflect.DeepEqual(c.TestedBy, []string{"s:src/frontend/cart_test.go#TestCart"}) {
+			t.Errorf("%s tested by %v", c.ID, c.TestedBy)
+		}
 	}
 	// A request to the rpc goes to the method handling it.
 	for _, c := range v.Code {
@@ -566,7 +574,9 @@ func TestTexts(t *testing.T) {
 func TestTestedBy(t *testing.T) {
 	m, snap := shop(t)
 	snap.Files = append(snap.Files, facts.File{Path: "src/frontend/main_test.go", Facts: &facts.Facts{Lang: "go", Package: "main", Symbols: []facts.Symbol{
-		{Kind: "func", Name: "TestRun", Line: 3, End: 6}, {Kind: "func", Name: "setup", Line: 8, End: 10}, {Kind: "func", Name: "helper", Line: 12, End: 14}}}})
+		{Kind: "func", Name: "TestRun", Line: 3, End: 6}, {Kind: "func", Name: "setup", Line: 8, End: 10}, {Kind: "func", Name: "helper", Line: 12, End: 14}}}},
+		// A JavaScript test case: its callback's calls are loose in the index, and belong to it.
+		facts.File{Path: "src/frontend/app.test.js", Facts: &facts.Facts{Lang: "js", Symbols: []facts.Symbol{{Kind: "func", Name: "converts USD", Detail: "test", Line: 2, End: 4}}}})
 	var main, env int
 	for _, c := range view.Build(m, snap, view.Project{Name: "shop"}, "", nil, nil).Code {
 		switch c.ID {
@@ -584,6 +594,8 @@ func TestTestedBy(t *testing.T) {
 		{From: tst(3), To: src(main), Kind: "call", Label: "main"},  // TestRun -> main
 		{From: tst(12), To: src(env), Kind: "call", Label: "env"},   // helper, which no test calls -> mustMapEnv
 		{From: src(main), To: src(env), Kind: "call", Label: "env"}, // not from test code
+		{From: index.Loc{File: "src/frontend/app.test.js", Line: 3}, To: src(main), Kind: "call", Label: "main", Loose: true},
+		{From: index.Loc{File: "src/frontend/app.test.js", Line: 9}, To: src(env), Kind: "call", Label: "env", Loose: true}, // in no test
 	}}
 	tested := map[string][]string{}
 	for _, c := range view.Build(m, snap, view.Project{Name: "shop"}, "", g, nil).Code {
@@ -591,8 +603,8 @@ func TestTestedBy(t *testing.T) {
 			tested[c.ID] = c.TestedBy
 		}
 	}
-	run, helper := "s:src/frontend/main_test.go#TestRun", "s:src/frontend/main_test.go#helper"
-	want := map[string][]string{"s:src/frontend/main.go#main": {run}, "s:src/frontend/main.go#mustMapEnv": {run, helper}}
+	run, helper, js := "s:src/frontend/main_test.go#TestRun", "s:src/frontend/main_test.go#helper", "s:src/frontend/app.test.js#converts USD"
+	want := map[string][]string{"s:src/frontend/main.go#main": {js, run}, "s:src/frontend/main.go#mustMapEnv": {run, helper}}
 	if !reflect.DeepEqual(tested, want) {
 		t.Errorf("tested by: %v", tested)
 	}

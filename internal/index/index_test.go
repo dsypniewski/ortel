@@ -134,6 +134,10 @@ func TestLoad(t *testing.T) {
 				occ(base, rng(26, 4, 34), false, nil),
 				occ(cartGet, rng(29, 15, 22), true, []int32{29, 0, 29, 60}),
 				occ(cartNo, rng(30, 15, 21), true, []int32{30, 0, 30, 60}),
+				// Outside every declaration (a test framework's callback): kept as loose, with their lines. C#'s
+				// generated clients name the rpc's Async variant.
+				occ(gen+"CartServiceClient#GetCartAsync().", rng(39, 3, 15), false, nil),
+				occ(helper, rng(40, 1, 7), false, nil),
 			}, Symbols: []*scip.SymbolInformation{
 				{Symbol: implA, Relationships: []*scip.Relationship{{Symbol: iface, IsImplementation: true}}},
 				{Symbol: pkg + "A#", Relationships: []*scip.Relationship{
@@ -174,6 +178,9 @@ func TestLoad(t *testing.T) {
 		{From: at(3), To: at(30), Kind: "rpc", Label: "CartService.GetCart"},
 		{From: at(12), To: at(18), Kind: "call", Label: "late"},
 		{From: at(18), To: at(12), Kind: "call", Label: "helper"},
+		{From: at(40), To: at(22), Kind: "rpc", Label: "CartService.GetCart", Loose: true},
+		{From: at(40), To: at(30), Kind: "rpc", Label: "CartService.GetCart", Loose: true},
+		{From: at(41), To: at(12), Kind: "call", Label: "helper", Loose: true},
 	}
 	if !reflect.DeepEqual(g.Links, want) {
 		t.Errorf("links:\n%+v\nwant:\n%+v", g.Links, want)

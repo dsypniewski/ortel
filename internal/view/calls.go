@@ -60,10 +60,14 @@ func (v *View) addSymbols(el, file string, fa *facts.Facts, test bool) {
 //   - init: runs when its package loads (Go's init);
 //   - constructor: builds an instance (Python's __init__, Java and C# constructors, JavaScript's constructor);
 //   - test: a test the language's test runner finds (Go's TestX, BenchmarkX, FuzzX and ExampleX, and Python's
-//     test_x, in test files).
+//     test_x, in test files; C# and Java methods with a test attribute or annotation; JavaScript's it and test
+//     cases).
 func Role(s facts.Symbol, fa *facts.Facts, test bool) string {
 	if s.Kind == "module" && s.Name == "__main__" {
 		return "entry" // Python's if __name__ == "__main__": block
+	}
+	if (s.Kind == "method" || s.Kind == "func") && s.Detail == "test" {
+		return "test" // [Fact], @Test, it("…"): marked as a test where it is declared
 	}
 	if s.Kind == "method" && s.Detail == "constructor" {
 		return "constructor" // Java and C# constructors, JavaScript's constructor()
@@ -161,8 +165,21 @@ func (v *View) indexLinks(g *index.Graph) []CodeLink {
 		}
 		links[k] = &CodeLink{From: from, To: to, Kind: kind, Labels: []string{label}, Via: via, By: "index"}
 	}
+	// testAt finds the test case a loose call is made in (a JavaScript it(…) callback), innermost first.
+	testAt := func(l index.Loc) string {
+		best, bestLine := "", 0
+		for _, r := range byFile[l.File] {
+			if r.sym.Detail == "test" && r.sym.Line <= l.Line && l.Line <= max(r.sym.End, r.sym.Line) && r.sym.Line > bestLine {
+				best, bestLine = r.id, r.sym.Line
+			}
+		}
+		return best
+	}
 	for _, l := range g.Links {
 		from, to := node(l.From), node(l.To)
+		if l.Loose {
+			from = testAt(l.From)
+		}
 		if from == "" || to == "" || from == to {
 			continue
 		}

@@ -330,3 +330,50 @@ def f(uid, d):
 		}
 	}
 }
+
+func TestTestDecls(t *testing.T) {
+	tests := func(f Facts) string {
+		var out []string
+		for _, s := range f.Symbols {
+			if s.Detail == "test" {
+				out = append(out, s.Kind+" "+s.Name+"@"+itoa(s.Line)+"-"+itoa(s.End))
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	cs := extractCSharp([]byte(`public class CartTests
+{
+    [Fact]
+    public async Task GetCart_Empty()
+    {
+    }
+
+    [Theory]
+    [InlineData(1)]
+    public void Adds(int n) { }
+
+    public void Helper() { }
+}
+`))
+	if got, want := tests(cs), "method CartTests.Adds@10-10, method CartTests.GetCart_Empty@4-6"; got != want {
+		t.Errorf("csharp:\n got  %s\n want %s", got, want)
+	}
+	java := extractJava([]byte(`class AdTests {
+  @Test
+  void returnsAds() {
+  }
+  @ParameterizedTest @ValueSource(ints = {1})
+  void many(int n) {
+  }
+  void helper() {
+  }
+}
+`))
+	if got, want := tests(java), "method AdTests.many@6-7, method AdTests.returnsAds@3-4"; got != want {
+		t.Errorf("java:\n got  %s\n want %s", got, want)
+	}
+	js := extractJS([]byte("describe('convert', () => {\n  it('converts USD', async () => {\n    convert(1);\n  });\n  test(\"rounds\", () => {});\n});\n"), "js")
+	if got, want := tests(js), "func converts USD@2-4, func rounds@5-5"; got != want {
+		t.Errorf("js:\n got  %s\n want %s", got, want)
+	}
+}

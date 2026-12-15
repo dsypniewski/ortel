@@ -28,6 +28,9 @@ type Link struct {
 	Kind     string // call (in the same program) or rpc (a gRPC client call to the method that serves it)
 	Via      string // "interface": the call is to an interface method, and To is one of its implementations
 	Label    string // what is called: the callee's name, or Service.Method for rpc
+	// Loose: the call is made outside every declaration the index knows (in a test framework's callback, say), on
+	// From's line, which is no declaration's.
+	Loose bool
 }
 
 // Route is an HTTP route registered in the code and the function the index resolves its handler to.
@@ -330,7 +333,7 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		if !ok || to.loc == from.loc {
 			return
 		}
-		k := fmt.Sprint(from.loc, to.loc, kind)
+		k := fmt.Sprint(from.loc, to.loc, kind, from.sym == "")
 		if seen[k] {
 			return
 		}
@@ -338,7 +341,7 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		if label == "" {
 			label = name(toSym)
 		}
-		g.Links = append(g.Links, Link{From: from.loc, To: to.loc, Kind: kind, Via: via, Label: label})
+		g.Links = append(g.Links, Link{From: from.loc, To: to.loc, Kind: kind, Via: via, Label: label, Loose: from.sym == ""})
 	}
 	clients := map[string]string{} // symbol -> service.lower(method) when it is a gRPC client method
 	for _, r := range refs {
@@ -350,7 +353,9 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 			}
 		}
 		if best == nil {
-			continue
+			// Outside every declaration: kept with its line, for the declarations only the facts know (a test
+			// case's callback).
+			best = &def{loc: Loc{File: r.file, Line: int(r.at.Start.Line) + 1}}
 		}
 		add(*best, r.sym, "call", "", "")
 		for _, im := range impls[r.sym] {
@@ -464,7 +469,10 @@ func Load(dir string, snap *facts.Snapshot) (*Graph, error) {
 		if a.To != b.To {
 			return less(a.To, b.To)
 		}
-		return a.Kind < b.Kind
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		return !a.Loose && b.Loose
 	})
 	return g, nil
 }
@@ -615,9 +623,16 @@ func grpcKey(sym string, suffixes []string, rpcs map[string]string) string {
 	if (meth.Suffix != scip.Descriptor_Method && meth.Suffix != scip.Descriptor_Term) || typ.Suffix != scip.Descriptor_Type {
 		return ""
 	}
+	// C#'s generated clients have an Async variant of each method: GetCartAsync for GetCart.
+	names := []string{meth.Name}
+	if n, ok := strings.CutSuffix(meth.Name, "Async"); ok && n != "" {
+		names = append(names, n)
+	}
 	for _, svc := range services(typ.Name, suffixes) {
-		if k := svc + "." + strings.ToLower(meth.Name); rpcs[k] != "" {
-			return k
+		for _, n := range names {
+			if k := svc + "." + strings.ToLower(n); rpcs[k] != "" {
+				return k
+			}
 		}
 	}
 	return ""

@@ -65,6 +65,7 @@ func extractJS(src []byte, lang string) Facts {
 	}
 	if !f.Generated {
 		jsDecls(&f, s)
+		jsTests(&f, s)
 	}
 	f.normalize()
 	return f
@@ -490,4 +491,26 @@ func head(s string) string {
 		}
 	}
 	return s
+}
+
+// jsTestRe matches a Jest, Mocha, Vitest or node:test test case: it("…", …) or test("…", …), .only and .skip
+// included.
+var jsTestRe = regexp.MustCompile("\\b(?:it|test)(?:\\.only|\\.skip)?\\s*\\(\\s*(?:'([^'\\n]*)'|\"([^\"\\n]*)\"|`([^`\\n]*)`)\\s*,")
+
+// jsTests adds each test case as a declaration (a func named by its title, Detail "test"), spanning its call, so
+// the calls its callback makes have a declaration to come from.
+func jsTests(f *Facts, s string) {
+	for _, m := range jsTestRe.FindAllStringSubmatchIndex(s, -1) {
+		title := ""
+		for g := 2; g < 8; g += 2 {
+			if m[g] >= 0 {
+				title = s[m[g]:m[g+1]]
+			}
+		}
+		open := m[0] + strings.IndexByte(s[m[0]:m[1]], '(')
+		_, end := callArgs(s, open)
+		line := 1 + strings.Count(s[:m[0]], "\n")
+		f.symAt("func", title, "test", line)
+		f.Symbols[len(f.Symbols)-1].End = 1 + strings.Count(s[:min(end, len(s))], "\n")
+	}
 }

@@ -42,7 +42,7 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   extractor's message facts.
 - **CA-36** *(done, user)* A declaration of non-test code that test code calls (an index call, rpc or HTTP call)
   records the tests making that call: the tests the runner finds that reach the caller through test code, or the
-  calling test code itself when no such test does.
+  calling test code itself when no such test does. A test calling an rpc or route also tests the method handling it.
 - **CA-37** *(done, user)* Each HTTP route and rpc records where a request to it goes: the calls, gRPC and HTTP
   calls and handler links followed forward through non-test code, the declarations reached, and the relations
   without code links (calls, publishes, subscribes, reads, writes) that start at a reached declaration or its file.
@@ -55,6 +55,11 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   is read as far as the file shows it (literals, `+`, formatting and interpolation, a variable's last assignment),
   with `{}` for what stays unknown: a base URL in a variable gives `{}/cart`, a segment from a variable `/cart/{}`.
   An unknown segment only matches a route's variable segment.
+- **CA-40** *(done, user)* Tests are found in more languages: C# methods with an xUnit, NUnit or MSTest attribute
+  (`[Fact]`, `[Theory]`, `[Test]`, `[TestCase]`, `[TestMethod]`), Java methods with a JUnit annotation (`@Test`,
+  `@ParameterizedTest`, …), and JavaScript and TypeScript `it("…")` and `test("…")` cases, which become declarations
+  named by their title spanning their call. The index keeps calls made outside every declaration it knows, with
+  their lines, so a test case's callback has its calls; C#'s generated `…Async` client methods count as the rpc.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

@@ -1067,8 +1067,8 @@ func keys(m map[string]bool) []string {
 	return out
 }
 
-// testedBy marks each declaration of non-test code that test code calls (an index call, rpc or HTTP call) with
-// the tests making that call: the declarations the test runner finds (Role test) that reach the caller through
+// testedBy marks each declaration of non-test code that test code calls (an index call, rpc or HTTP call), and
+// the methods handling a called rpc or route, with the tests making that call: the declarations the test runner finds (Role test) that reach the caller through
 // test code, or the caller itself when none do (test frameworks whose tests have no role yet).
 func (v *View) testedBy() {
 	idx := map[string]int{}
@@ -1114,14 +1114,31 @@ func (v *View) testedBy() {
 		tests[start] = slices.Sorted(maps.Keys(found))
 		return tests[start]
 	}
+	// A test calling an rpc or route reaches the method handling it too.
+	handlers := map[string][]string{}
+	for _, l := range v.CodeLinks {
+		if l.Kind == "handles" {
+			handlers[l.From] = append(handlers[l.From], l.To)
+		}
+	}
+	tested := map[string]map[string]bool{}
 	for to, from := range direct {
-		set := map[string]bool{}
-		for _, f := range from {
-			for _, t := range testsOf(f) {
-				set[t] = true
+		for _, n := range append([]string{to}, handlers[to]...) {
+			if j, ok := idx[n]; !ok || v.Code[j].Test {
+				continue
+			}
+			if tested[n] == nil {
+				tested[n] = map[string]bool{}
+			}
+			for _, f := range from {
+				for _, t := range testsOf(f) {
+					tested[n][t] = true
+				}
 			}
 		}
-		v.Code[idx[to]].TestedBy = slices.Sorted(maps.Keys(set))
+	}
+	for n, set := range tested {
+		v.Code[idx[n]].TestedBy = slices.Sorted(maps.Keys(set))
 	}
 }
 

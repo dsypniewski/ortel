@@ -459,6 +459,10 @@ var (
 
 // braceDecls records types and methods in Java or C#, tracking brace depth to know which type a method is in and
 // where each one ends. Methods count only directly inside a type body, which keeps lambdas and local functions out.
+// testAttrRe matches the attributes and annotations that make a method a test: xUnit, NUnit and MSTest in C#,
+// JUnit 4 and 5 in Java.
+var testAttrRe = regexp.MustCompile(`^(?:\[\s*(?:Fact|Theory|Test|TestCase|TestCaseSource|TestMethod|DataTestMethod)\b|@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b)`)
+
 func braceDecls(f *Facts, src string, r braceRules) {
 	type open struct {
 		depth int
@@ -472,10 +476,16 @@ func braceDecls(f *Facts, src string, r braceRules) {
 	pending := -1 // a symbol declared on this line whose body starts at the next "{"
 	pendingType := ""
 	lines := strings.Split(src, "\n")
+	testAttr := false // a test attribute or annotation stands before the next declaration
 	for i, line := range lines {
 		n := i + 1
 		code := stripLineComment(line)
 		if cur == nil {
+			if t := strings.TrimSpace(code); testAttrRe.MatchString(t) {
+				testAttr = true
+			} else if t != "" && t[0] != '[' && t[0] != '@' && !r.methodRe.MatchString(code) {
+				testAttr = false
+			}
 			if m := r.typeRe.FindStringSubmatch(code); m != nil {
 				kind := "class"
 				switch m[1] {
@@ -492,7 +502,12 @@ func braceDecls(f *Facts, src string, r braceRules) {
 					f.symAt("method", t+"."+t, "constructor", n)
 					cur = &method{depth: depth, sym: len(f.Symbols) - 1}
 				} else if m := r.methodRe.FindStringSubmatch(code); m != nil && !notMethods[m[1]] {
-					f.symAt("method", types[len(types)-1].name+"."+m[1], "", n)
+					detail := ""
+					if testAttr {
+						detail = "test" // [Fact], [Test], @Test…: a test the runner finds
+					}
+					f.symAt("method", types[len(types)-1].name+"."+m[1], detail, n)
+					testAttr = false
 					cur = &method{depth: depth, sym: len(f.Symbols) - 1}
 				}
 			}
