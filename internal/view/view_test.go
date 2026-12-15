@@ -597,3 +597,24 @@ func TestTestedBy(t *testing.T) {
 		t.Errorf("tested by: %v", tested)
 	}
 }
+
+func TestBuildLinks(t *testing.T) {
+	// The fixture's skaffold file builds frontend and cart; only frontend's image is run by a manifest it can read.
+	m, snap := shop(t)
+	m.Elements[0].Paths = []string{"*", "kubernetes/"}
+	v := view.Build(m, snap, view.Project{Name: "shop"}, "", nil, nil)
+	var got []string
+	for _, l := range v.CodeLinks {
+		if l.Kind == "build" || l.Kind == "image" {
+			got = append(got, l.Kind+" "+l.From+" "+l.To+" "+strings.Join(l.Labels, ","))
+		}
+	}
+	want := []string{
+		"build s:skaffold.yaml#cart f:src/cart/src/Dockerfile Dockerfile",
+		"build s:skaffold.yaml#frontend f:src/frontend/Dockerfile Dockerfile",
+		"image s:skaffold.yaml#frontend s:kubernetes/frontend.yaml#Deployment/frontend frontend",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("build links: %q", got)
+	}
+}

@@ -82,6 +82,9 @@ repository. See [design.md](../design.md) sections 8 and 10 (A3).
 - **UI-57** *(done, user)* A route's or rpc's page says how many declarations a request reaches and which stores and
   services after them, with "Follow a request from here": it opens the cards on the way, lights the request's
   arrows and cards, dims the rest and fits them on screen; Escape or "Stop following" ends it.
+- **UI-58** *(done, user)* With deployments shown, a skaffold artifact's arrows go to the Dockerfile it is built
+  from and to the objects running its image; the pages of each list the others ("Built from", "Image run by",
+  "Runs the image of", "Builds the image of").
 - **UI-27** *(done)* Clicking an arrow lists what it stands for.
 
 ## Highlighting

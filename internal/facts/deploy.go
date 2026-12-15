@@ -2,9 +2,11 @@ package facts
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -153,7 +155,7 @@ func jobSpans(src []byte) map[string][2]int {
 // ---------- YAML: Kubernetes, kustomize, skaffold, Helm, GitHub workflows ----------
 
 var yamlExtractor = &Extractor{
-	ID: "yaml", Version: 4,
+	ID: "yaml", Version: 5,
 	Match:   func(p string) bool { e := ext(p); return e == ".yaml" || e == ".yml" },
 	Extract: extractYAML,
 }
@@ -497,10 +499,9 @@ func skaffold(f *Facts, doc map[string]any) {
 		}
 		img, _ := am["image"].(string)
 		ctx, _ := am["context"].(string)
-		if ctx == "" {
-			ctx = "."
-		}
-		f.sym("build-artifact", img, ctx)
+		docker, _ := am["docker"].(map[string]any)
+		file, _ := docker["dockerfile"].(string)
+		f.sym("build-artifact", img, path.Join(ctx, cmp.Or(file, "Dockerfile")))
 	}
 	manifests, _ := doc["manifests"].(map[string]any)
 	for _, key := range []string{"rawYaml", "kustomize"} {

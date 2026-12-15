@@ -3,6 +3,7 @@ package view
 import (
 	"cmp"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -471,4 +472,67 @@ func (pm protoMessages) rpc(file, pkg, detail string) *RPC {
 		return m
 	}
 	return &RPC{Request: msg(req), Response: msg(resp)}
+}
+
+// buildLinks joins each skaffold artifact to the Dockerfile it builds from ("build") and to the Kubernetes objects
+// and kustomize patches that run its image ("image"): those whose image is the artifact's image exactly, as skaffold
+// itself matches them, tag aside.
+func (v *View) buildLinks(byPath map[string]*facts.File) []CodeLink {
+	byFile := map[string][]symRef{}
+	var arts []symRef
+	for _, r := range v.symIDs {
+		byFile[fileOf(r.id)] = append(byFile[fileOf(r.id)], r)
+		if r.sym.Kind == "build-artifact" && r.sym.Name != "" {
+			arts = append(arts, r)
+		}
+	}
+	paths := slices.Sorted(maps.Keys(byPath))
+	var out []CodeLink
+	for _, a := range arts {
+		dir := path.Dir(fileOf(a.id))
+		if df := path.Join(dir, a.sym.Detail); a.sym.Detail != "" && byPath[df] != nil {
+			out = append(out, CodeLink{From: a.id, To: "f:" + df, Kind: "build", Labels: []string{path.Base(df)}, By: "facts"})
+		}
+		seen := map[string]bool{}
+		for _, p := range paths {
+			fa := byPath[p].Facts
+			if fa == nil {
+				continue
+			}
+			for _, ref := range fa.Refs {
+				if ref.Kind != "image" || imageName(ref.Value) != a.sym.Name {
+					continue
+				}
+				for _, l := range ref.Lines {
+					to := enclosing(byFile[p], l)
+					if to == "" || seen[to] {
+						continue
+					}
+					if k := symKind(byFile[p], to); k != "k8s-object" && k != "k8s-patch" {
+						continue
+					}
+					seen[to] = true
+					out = append(out, CodeLink{From: a.id, To: to, Kind: "image", Labels: []string{a.sym.Name}, By: "facts"})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// imageName is an image reference without its tag ("adservice:v1" -> "adservice"; a registry port stays).
+func imageName(ref string) string {
+	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
+		return ref[:i]
+	}
+	return ref
+}
+
+func symKind(syms []symRef, id string) string {
+	for _, r := range syms {
+		if r.id == id {
+			return r.sym.Kind
+		}
+	}
+	return ""
 }

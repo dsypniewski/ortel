@@ -194,7 +194,7 @@ func TestDeploy(t *testing.T) {
 	eq(t, "kustomize patch", append(syms(ku, "k8s-patch"), refs(ku, "env-set")...), []string{"Deployment/frontend", "REDIS_ADDR=memorystore:6379"})
 
 	sk := extract(t, "skaffold.yaml")
-	eq(t, "skaffold", syms(sk, "build-artifact"), []string{"cart src/cart/src", "frontend src/frontend"})
+	eq(t, "skaffold", syms(sk, "build-artifact"), []string{"cart src/cart/src/Dockerfile", "frontend src/frontend/Dockerfile"})
 	eq(t, "skaffold manifests", refs(sk, "resource"), []string{"kubernetes"})
 
 	h := extract(t, "chart/templates/cart.yaml")

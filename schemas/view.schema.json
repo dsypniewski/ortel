@@ -143,6 +143,8 @@
               "handles",
               "http",
               "config",
+              "build",
+              "image",
               "extends",
               "implements"
             ]

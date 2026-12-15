@@ -119,7 +119,7 @@ type CodeSymbol struct {
 type CodeLink struct {
 	From   string   `json:"from"`
 	To     string   `json:"to"`
-	Kind   string   `json:"kind"` // call, rpc, handles, extends, implements (index); grpc, http, import, config (facts)
+	Kind   string   `json:"kind"` // call, rpc, handles, extends, implements (index); grpc, http, import, config, build, image (facts)
 	Labels []string `json:"labels"`
 	Via    string   `json:"via,omitempty"` // "interface": a call to an interface method, drawn to an implementation
 	By     string   `json:"by"`            // index or facts
@@ -310,6 +310,7 @@ func Build(m *model.Map, snap *facts.Snapshot, project Project, repoURL string, 
 	}
 	v.serving = v.servingNodes()
 	factLinks := v.factLinks(snap, owners, byPath, inDir)
+	factLinks = append(factLinks, v.buildLinks(byPath)...)
 	v.CodeLinks = append(v.CodeLinks, notShown(factLinks, v.CodeLinks)...)
 	slices.SortFunc(v.CodeLinks, func(a, b CodeLink) int {
 		return strings.Compare(a.From+"\x00"+a.To+"\x00"+a.Kind, b.From+"\x00"+b.To+"\x00"+b.Kind)

@@ -58,7 +58,7 @@ var (
 		"k8s-patch",  // a kustomize patch changes this object: "Kind/name"
 		"docker-stage",
 		"workflow-job",
-		"build-artifact", // skaffold: Name is the image, Detail the build context
+		"build-artifact", // skaffold: Name is the image, Detail its Dockerfile, from the skaffold file's folder
 		// Code declarations (with Line): Name is "Type.method" for methods.
 		"type", "class", "interface", "func", "method",
 		// Code that runs when the file loads, outside any declaration: "(top level)", and Python's

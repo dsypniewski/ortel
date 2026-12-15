@@ -46,6 +46,9 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-37** *(done, user)* Each HTTP route and rpc records where a request to it goes: the calls, gRPC and HTTP
   calls and handler links followed forward through non-test code, the declarations reached, and the relations
   without code links (calls, publishes, subscribes, reads, writes) that start at a reached declaration or its file.
+- **CA-38** *(done, user)* The build chain is linked: each skaffold artifact to the Dockerfile it builds from
+  (its `docker.dockerfile`, else `Dockerfile`, in its context; `build`), and to the Kubernetes objects and
+  kustomize patches whose image is the artifact's image exactly, tag aside, as skaffold matches them (`image`).
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

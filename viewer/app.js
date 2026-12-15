@@ -70,7 +70,8 @@
     }
     const isHier = (l) => l.kind === 'extends' || l.kind === 'implements';
     // A code link to or from test code is listed only while tests are shown.
-    const linkShown = (l) => tTest.checked || !(byId.get(l.from)?.test || byId.get(l.to)?.test);
+    // Test code shows with Tests; how images are built and run shows with Deployments.
+    const linkShown = (l) => (tTest.checked || !(byId.get(l.from)?.test || byId.get(l.to)?.test)) && (tDeploy.checked || (l.kind !== 'build' && l.kind !== 'image'));
     const filesOf = new Map();
     for (const f of D.files || []) if (f.owner) { if (!filesOf.has(f.owner)) filesOf.set(f.owner, []); filesOf.get(f.owner).push(f); }
 
@@ -109,6 +110,7 @@
       return id;
     }
     function wireType(it) {
+      if (it.codeLink && (it.r.kind === 'build' || it.r.kind === 'image')) return 'deploys';
       if (it.codeLink) return it.r.kind === 'rpc' || it.r.kind === 'handles' || it.r.kind === 'http' ? 'rpc' : isHier(it.r) ? 'inherit' : it.r.via ? 'iface' : 'code';
       const k = it.r.kind;
       if (k === 'calls' || k === 'publishes' || k === 'subscribes') return 'calls';
@@ -154,7 +156,7 @@
       return [...agg.values()].map((w, i) => ({ ...w, id: 'w' + i, label: wireLabel(w) }));
     }
     function verb(it) {
-      if (it.codeLink) return isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC client of ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'http' ? 'calls over HTTP' : it.r.kind === 'handles' ? 'handled by' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
+      if (it.codeLink) return isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC client of ' + it.r.labels.join(', ') : it.r.kind === 'rpc' ? 'calls over gRPC' : it.r.kind === 'http' ? 'calls over HTTP' : it.r.kind === 'handles' ? 'handled by' : it.r.kind === 'build' ? 'built from' : it.r.kind === 'image' ? 'image run by' : it.r.kind === 'call' ? (it.r.via ? 'may call, through an interface' : 'calls') : 'imports ' + it.r.labels.map((x) => x.split('/').pop()).join(', ');
       const p = it.r.protocol;
       return p ? `${it.r.kind} · ${p.length <= 5 ? p.toUpperCase().replace('GRPC', 'gRPC') : p}` : it.r.kind;
     }
@@ -166,6 +168,8 @@
         if (it.codeLink && it.r.kind === 'rpc' && it.r.from === w.a && it.r.to === w.b) return 'gRPC';
         // A deployment's settings drawn to the code reading them.
         if (it.links?.every((l) => l.kind === 'config')) { const ns = [...new Set(it.links.flatMap((l) => l.labels))]; return 'sets ' + (ns.length <= 2 ? ns.join(', ') : ns.slice(0, 2).join(', ') + ' +' + (ns.length - 2)); }
+        // A skaffold artifact drawn to what runs its image.
+        if (it.links?.every((l) => l.kind === 'image')) return 'image run by';
         // An rpc drawn straight to the method handling it.
         if (it.links?.every((l) => l.kind === 'handles')) return it.links.length === 1 && it.links[0].from === w.a && it.links[0].to === w.b ? 'handled by' : 'handled by: ' + [...new Set(it.links.map((l) => l.labels[0].split('.').pop()))].join(', ');
         // A relation drawn between code cards names the calls behind it.
@@ -178,7 +182,7 @@
         return from + verb(it) + into;
       }
       const counts = new Map();
-      for (const it of w.items) { const v = it.codeLink ? (isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'http' ? 'HTTP calls' : it.r.kind === 'handles' ? 'handled by' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
+      for (const it of w.items) { const v = it.codeLink ? (isHier(it.r) ? it.r.kind : it.r.kind === 'grpc' ? 'gRPC' : it.r.kind === 'rpc' ? 'gRPC calls' : it.r.kind === 'http' ? 'HTTP calls' : it.r.kind === 'handles' ? 'handled by' : it.r.kind === 'build' ? 'built from' : it.r.kind === 'image' ? 'image run by' : it.r.kind === 'call' ? (it.r.via ? 'may call' : 'calls') : 'imports') : it.r.kind; counts.set(v, (counts.get(v) || 0) + 1); }
       return [...counts].map(([v, n]) => `${n} ${v}`).join(', ');
     }
 
@@ -666,6 +670,10 @@
       const handledBy = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.from === e.id), handles = (D.codeLinks || []).filter((l) => l.kind === 'handles' && l.to === e.id);
       h += section('Handled by', handledBy.length ? `<ul class="rl">${handledBy.map((l) => item(l.to)).join('')}</ul>` : '');
       h += section('Handles', handles.length ? `<ul class="rl">${handles.map((l) => item(l.from)).join('')}</ul>` : '');
+      // How an image is built and where it runs, both ways.
+      const linked = (kind, out) => (D.codeLinks || []).filter((l) => l.kind === kind && (out ? l.from : l.to) === e.id).map((l) => (out ? l.to : l.from));
+      const list = (ids) => ids.length ? `<ul class="rl">${ids.map((id) => item(id)).join('')}</ul>` : '';
+      h += section('Built from', list(linked('build', true))) + section('Image run by', list(linked('image', true))) + section('Runs the image of', list(linked('image', false)));
       // Environment variables a deployment sets and the code reading them, both ways.
       const sets = (D.codeLinks || []).filter((l) => l.kind === 'config' && l.from === e.id), setBy = (D.codeLinks || []).filter((l) => l.kind === 'config' && l.to === e.id);
       const cfg = (l, id) => `<li><code>${esc(l.labels.join(', '))}</code><br>${elLink(id)} <span class="rk">${esc(declName(byId.get(id)?.decl))} in ${esc((byId.get(id)?.path || '').split('/').pop())}</span></li>`;
@@ -691,6 +699,8 @@
       let h = `<div class="crumb">${crumbs}</div><h1>${esc(e.name)}</h1><p>${kindChip(e)}${e.lang ? `<span class="chip">${esc(e.lang)}</span> ` : ''}${e.generated ? '<span class="chip">generated</span>' : ''}${e.test ? '<span class="chip">test</span>' : ''}</p>`;
       h += `<p>${e.kind === 'file' ? fileLink(e.path) : `<code>${esc(e.path || '(repository root)')}</code> · ${e.files} files`}</p>`;
       if (e.text) h += `<p class="desc">${esc(e.text)}</p>`;
+      const builds = (D.codeLinks || []).filter((l) => l.kind === 'build' && l.to === e.id);
+      if (builds.length) h += section('Builds the image of', `<ul class="rl">${builds.map((l) => `<li>${elLink(l.from)} <span class="rk">${esc(declName(byId.get(l.from)?.decl))} in ${esc((byId.get(l.from)?.path || '').split('/').pop())}</span></li>`).join('')}</ul>`);
       if (e.kind === 'file') {
         if (e.noIndex) h += `<p class="rk">Calls in this file aren't known: ${esc(e.noIndex.reason)}.${e.noIndex.docs ? ` <a href="${esc(e.noIndex.docs)}" target="_blank" rel="noopener">How to set it up</a>` : ''}</p>`;
         if (e.symbols?.length) h += section('Declares', `<ul class="files">${e.symbols.map((x) => {
