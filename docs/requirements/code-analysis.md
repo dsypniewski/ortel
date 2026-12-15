@@ -29,7 +29,7 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
   `@app.route(path, methods=[…])`), and the index resolves that name to the function. Each route an element
   registers is a card ("GET, HEAD /cart") in the interface it exposes over HTTP, with a `handles` link to its
   handler (or the declaration holding a nested handler). Calls to a literal path of another element's server
-  (`http-calls`, Python so far: requests, test clients, Locust) become `http` links to the route that takes them,
+  (`http-calls`, CA-39) become `http` links to the route that takes them,
   matching methods and paths, where `{variable}` takes one segment and a path the code adds to ("/product/" + id)
   takes one more. A relation over HTTP whose end holds a single route ends at it. JavaScript routes get cards by
   path only, without handlers.
@@ -49,6 +49,12 @@ How Ortel finds the connections between pieces of code, and how it draws them wi
 - **CA-38** *(done, user)* The build chain is linked: each skaffold artifact to the Dockerfile it builds from
   (its `docker.dockerfile`, else `Dockerfile`, in its context; `build`), and to the Kubernetes objects and
   kustomize patches whose image is the artifact's image exactly, tag aside, as skaffold matches them (`image`).
+- **CA-39** *(done, user)* HTTP client calls are read in Go (`http.Get`, `Post`, `NewRequest`…), Python (requests,
+  httpx, sessions, test and Locust clients), JavaScript and TypeScript (`fetch`, axios and other `*.get(…)` clients),
+  Java (`HttpRequest`, `RestTemplate`, `WebClient`) and C# (`HttpClient` `…Async`, `HttpRequestMessage`). The URL
+  is read as far as the file shows it (literals, `+`, formatting and interpolation, a variable's last assignment),
+  with `{}` for what stays unknown: a base URL in a variable gives `{}/cart`, a segment from a variable `/cart/{}`.
+  An unknown segment only matches a route's variable segment.
 - **CA-6** *(done, user)* The class hierarchy is shown: `extends` and `implements` links between types drawn on the
   map, and each type's page names every supertype, including those in libraries and generated code.
 - **CA-7** *(done)* Facts add links only where the indexes don't already show them:

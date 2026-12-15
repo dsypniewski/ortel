@@ -268,3 +268,65 @@ func TestDeployBlockSpans(t *testing.T) {
 		t.Errorf("ref lines: %s", got)
 	}
 }
+
+func TestHTTPClientCalls(t *testing.T) {
+	calls := func(f Facts) string {
+		var out []string
+		for _, r := range f.Refs {
+			if r.Kind == "http-calls" {
+				out = append(out, r.Value+"@"+itoa(r.Lines[0]))
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	cases := []struct {
+		name string
+		f    Facts
+		want string
+	}{
+		{"go", extractGo([]byte(`package main
+
+import "net/http"
+
+func a(addr, base, id string) {
+	url := "http://" + addr
+	req, _ := http.NewRequest(http.MethodPost, url, nil)
+	http.Get(base + "/" + id)
+	http.Get(fmt.Sprintf("http://%s/cart/%s", addr, id))
+	http.Get(other)
+	_ = req
+}
+`)), "GET /cart/{}@9, GET /{}@8, POST /@7"},
+		{"python", extractPython([]byte(`import requests
+BASE = "http://cart:8080"
+def f(uid, d):
+    requests.post(BASE + "/cart/" + uid)
+    requests.get(f"http://{host}/items?x=1")
+    d.get("key")
+    self.client.get("/cart")
+`)), "GET /cart@7, GET /items@5, POST /cart/{}@4"},
+		{"js", extractJS([]byte("const base = process.env.API;\nasync function f(id) {\n  await fetch(`${base}/cart/${id}`, { method: 'DELETE' });\n  await axios.post('/checkout', body);\n  await fetch(url);\n}\n"), "js"),
+			"DELETE /cart/{}@3, POST /checkout@4"},
+		{"java", extractJava([]byte(`class A {
+  void f(String host) {
+    String url = "http://" + host + "/charge";
+    HttpRequest r = HttpRequest.newBuilder(URI.create(url)).POST(body).build();
+    restTemplate.getForObject(host + "/quote", Q.class);
+  }
+}
+`)), "GET /quote@5, POST /charge@4"},
+		{"csharp", extractCSharp([]byte(`class A {
+  async Task F(string id) {
+    await client.GetStringAsync($"{baseUrl}/ads/{id}");
+    var m = new HttpRequestMessage(HttpMethod.Put, "/ads");
+    await cache.GetAsync(id);
+  }
+}
+`)), "GET /ads/{}@3, PUT /ads@4"},
+	}
+	for _, c := range cases {
+		if got := calls(c.f); got != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", c.name, got, c.want)
+		}
+	}
+}

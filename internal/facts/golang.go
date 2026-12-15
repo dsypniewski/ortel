@@ -11,7 +11,7 @@ import (
 )
 
 var goExtractor = &Extractor{
-	ID: "go", Version: 8,
+	ID: "go", Version: 9,
 	Match:   func(p string) bool { return ext(p) == ".go" },
 	Extract: extractGo,
 }
@@ -50,6 +50,7 @@ func extractGo(src []byte) Facts {
 	}
 	goDecls(&f, fset, file)
 	methods := map[*ast.CallExpr][]string{} // r.HandleFunc(…) -> the methods its .Methods(…) names
+	assigns := goAssigns(fset, file)
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -80,6 +81,30 @@ func extractGo(src []byte) Facts {
 		case strings.HasPrefix(name, "New") && strings.HasSuffix(name, "Client") && len(name) > len("NewClient") && isPkgCall(call.Fun):
 			// pb.NewCartServiceClient(conn). Requiring a package selector skips local helpers like newHTTPClient.
 			f.refAt("grpc-calls", strings.TrimSuffix(strings.TrimPrefix(name, "New"), "Client"), fset.Position(call.Pos()).Line)
+		case isHTTPPkg(call.Fun) && (name == "Get" || name == "Head" || name == "Post" || name == "PostForm" || name == "NewRequest" || name == "NewRequestWithContext"):
+			// http.Get(url), http.Post(url, …), http.NewRequest(method, url, …): the method and the URL's path.
+			args := call.Args
+			if name == "NewRequestWithContext" && len(args) > 0 {
+				args = args[1:]
+			}
+			method, i := strings.ToUpper(strings.TrimSuffix(name, "Form")), 0
+			if strings.HasPrefix(name, "NewRequest") {
+				if len(args) < 2 {
+					break
+				}
+				method, i = "", 1
+				if s, ok := stringLit(args[0]); ok {
+					method = strings.ToUpper(s)
+				} else if m, ok := args[0].(*ast.SelectorExpr); ok && strings.HasPrefix(m.Sel.Name, "Method") {
+					method = strings.ToUpper(strings.TrimPrefix(m.Sel.Name, "Method"))
+				}
+			}
+			line := fset.Position(call.Pos()).Line
+			if method != "" && i < len(args) {
+				if p, ok := urlPath(goURL(args[i], assigns, line, 0)); ok {
+					f.refAt("http-calls", method+" "+p, line)
+				}
+			}
 		case name == "HandleFunc" || name == "Handle" || name == "Path" || name == "PathPrefix":
 			if len(call.Args) > 0 {
 				if s, ok := routeLit(call.Args[0]); ok && strings.HasPrefix(s, "/") {
@@ -220,4 +245,84 @@ func addGoReq(f *Facts, fields []string, indirect bool) {
 		d.Scope = "indirect"
 	}
 	f.Deps = append(f.Deps, d)
+}
+
+// isHTTPPkg reports whether a call is to the net/http package's own functions (http.Get, not client.Get).
+func isHTTPPkg(e ast.Expr) bool {
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == "http"
+}
+
+type goAssign struct {
+	line int
+	rhs  ast.Expr
+}
+
+// goAssigns lists each variable's assignments in the file, by name, in source order.
+func goAssigns(fset *token.FileSet, file *ast.File) map[string][]goAssign {
+	out := map[string][]goAssign{}
+	add := func(lhs []*ast.Ident, rhs []ast.Expr) {
+		if len(lhs) != len(rhs) {
+			return
+		}
+		for i, id := range lhs {
+			out[id.Name] = append(out[id.Name], goAssign{fset.Position(rhs[i].Pos()).Line, rhs[i]})
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.AssignStmt:
+			var ids []*ast.Ident
+			for _, l := range x.Lhs {
+				id, ok := l.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				ids = append(ids, id)
+			}
+			add(ids, x.Rhs)
+		case *ast.ValueSpec:
+			add(x.Names, x.Values)
+		}
+		return true
+	})
+	return out
+}
+
+// goURL reads a URL expression with {} for what the file doesn't tell: literals, +, fmt.Sprintf, and a variable's
+// last assignment before line.
+func goURL(e ast.Expr, assigns map[string][]goAssign, line, depth int) string {
+	switch x := e.(type) {
+	case *ast.ParenExpr:
+		return goURL(x.X, assigns, line, depth)
+	case *ast.BasicLit:
+		if s, ok := stringLit(x); ok {
+			return s
+		}
+	case *ast.BinaryExpr:
+		if x.Op == token.ADD {
+			return goURL(x.X, assigns, line, depth) + goURL(x.Y, assigns, line, depth)
+		}
+	case *ast.CallExpr:
+		if calleeName(x.Fun) == "Sprintf" && len(x.Args) > 0 {
+			if s, ok := stringLit(x.Args[0]); ok {
+				return formatVerbRe.ReplaceAllString(s, "{}")
+			}
+		}
+	case *ast.Ident:
+		var last *goAssign
+		for i, a := range assigns[x.Name] {
+			if a.line <= line {
+				last = &assigns[x.Name][i]
+			}
+		}
+		if last != nil && depth < 3 {
+			return goURL(last.rhs, assigns, last.line, depth+1)
+		}
+	}
+	return "{}"
 }
